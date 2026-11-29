@@ -22,9 +22,10 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.Enumeration;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 import org.springframework.cloud.function.cloudevent.CloudEventMessageUtils;
 import org.springframework.cloud.function.json.JsonMapper;
@@ -37,7 +38,6 @@ import org.springframework.messaging.MessageHeaders;
 import org.springframework.messaging.converter.AbstractMessageConverter;
 import org.springframework.messaging.converter.MessageConverter;
 import org.springframework.util.ClassUtils;
-import org.springframework.util.CollectionUtils;
 import org.springframework.util.MimeType;
 import org.springframework.util.StringUtils;
 
@@ -54,7 +54,7 @@ public class JsonMessageConverter extends AbstractMessageConverter {
 
 	private final JsonMapper jsonMapper;
 
-	private final List<String> deserializableTypes = new ArrayList<>();
+	private final Set<String> deserializableTypes = new LinkedHashSet<>();
 
 	public JsonMessageConverter(JsonMapper jsonMapper) {
 		this(jsonMapper, new MimeType("application", "json"), new MimeType(CloudEventMessageUtils.APPLICATION_CLOUDEVENTS.getType(),
@@ -79,7 +79,9 @@ public class JsonMessageConverter extends AbstractMessageConverter {
 					// need to split in case if delimited
 					String[] keys = line.split(",");
 					for (int i = 0; i < keys.length; i++) {
-						this.deserializableTypes.add(keys[i].trim());
+						if (StringUtils.hasText(keys[i])) {
+							this.deserializableTypes.add(keys[i].trim());
+						}
 					}
 				}
 			}
@@ -120,22 +122,22 @@ public class JsonMessageConverter extends AbstractMessageConverter {
 		}
 		Type convertToType = this.getResolvedType(targetClass, conversionHint);
 		if (convertToType == null || convertToType == Object.class) {
-			if (!CollectionUtils.isEmpty(this.deserializableTypes)) {
-				MimeType mimeType = getMimeType(message.getHeaders());
-				String type = mimeType != null ? mimeType.getParameter("type") : null;
-				if (StringUtils.hasText(type) && this.deserializableTypes.contains(type)) {
-					try {
-						convertToType = this.loadClass(type);
-					}
-					catch (ClassNotFoundException | LinkageError e) {
-						throw new IllegalArgumentException("Failed to load class `" + type + "` specified by the provided content-type: " + mimeType, e);
-					}
+			MimeType mimeType = getMimeType(message.getHeaders());
+			String type = mimeType != null ? mimeType.getParameter("type") : null;
+			if (StringUtils.hasText(type) && this.deserializableTypes.contains(type)) {
+				try {
+					convertToType = this.loadClass(type);
 				}
-				else {
-					return message.getPayload();
+				catch (ClassNotFoundException | LinkageError e) {
+					throw new IllegalArgumentException("Failed to load class `" + type + "` specified by the provided content-type: " + mimeType, e);
 				}
 			}
 			else {
+				if (StringUtils.hasText(type) && logger.isDebugEnabled()) {
+					logger.debug("Ignoring the 'type' parameter '" + StringUtils.truncate(type, 100)
+							+ "' of the content type since the type is not on the allow-list ('META-INF/deserializable.types') "
+							+ "and the payload is passed on as is");
+				}
 				return message.getPayload();
 			}
 		}
@@ -147,15 +149,14 @@ public class JsonMessageConverter extends AbstractMessageConverter {
 				return this.jsonMapper.fromJson(message.getPayload(), convertToType);
 			}
 			catch (Exception e) {
-				if (message.getPayload() instanceof byte[] && String.class.isAssignableFrom(targetClass)) {
+				if (message.getPayload() instanceof byte[] && targetClass != null
+						&& String.class.isAssignableFrom(targetClass)) {
 					return new String((byte[]) message.getPayload(), StandardCharsets.UTF_8);
 				}
 				else if (logger.isDebugEnabled()) {
-					Object payload = message.getPayload();
-					if (payload instanceof byte[]) {
-						payload = new String((byte[]) payload, StandardCharsets.UTF_8);
-					}
-					logger.debug("Failed to convert value: " + payload + " to: " + targetClass, e);
+					// the payload itself is not logged since it may hold sensitive data and be arbitrarily large
+					logger.debug("Failed to convert a payload of type " + message.getPayload().getClass().getName()
+							+ " to: " + (targetClass != null ? targetClass : convertToType), e);
 				}
 			}
 		}
