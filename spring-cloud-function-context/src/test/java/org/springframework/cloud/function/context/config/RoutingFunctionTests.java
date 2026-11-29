@@ -41,8 +41,11 @@ import org.springframework.context.expression.BeanFactoryResolver;
 import org.springframework.lang.Nullable;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.support.MessageBuilder;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
 /**
  *
@@ -376,6 +379,64 @@ public class RoutingFunctionTests {
 		assertThat(function).isNotNull();
 		Message<String> message = MessageBuilder.withPayload("hello").setHeader(FunctionProperties.PREFIX + ".DeFiNition", "uppercase").build();
 		assertThat(function.apply(message)).isEqualTo("HELLO");
+	}
+
+	@SuppressWarnings("rawtypes")
+	@Test
+	public void testUnroutableMessageDoesNotExposePayloadOrHeaderValues() {
+		FunctionCatalog functionCatalog = this.configureCatalog();
+		Function function = functionCatalog.lookup(RoutingFunction.FUNCTION_NAME);
+		Message<String> message = MessageBuilder.withPayload("secret-payload")
+			.setHeader("Authorization", "Bearer secret-token")
+			.build();
+
+		assertThatIllegalStateException().isThrownBy(() -> function.apply(message))
+			.withMessageContaining("java.lang.String")
+			.withMessageContaining("Authorization")
+			.withMessageNotContaining("secret-payload")
+			.withMessageNotContaining("Bearer secret-token");
+	}
+
+	@SuppressWarnings("rawtypes")
+	@Test
+	public void testHeaderRoutingExpressionFailureReportsEvaluatedExpression() {
+		FunctionCatalog functionCatalog = this.configureCatalog();
+		Function function = functionCatalog.lookup(RoutingFunction.FUNCTION_NAME);
+
+		Message<String> emptyResultMessage = MessageBuilder.withPayload("hello")
+			.setHeader(FunctionProperties.ROUTING_EXPRESSION, "''")
+			.build();
+		assertThatIllegalArgumentException().isThrownBy(() -> function.apply(emptyResultMessage))
+			.withMessageContaining("''")
+			.withMessageNotContaining("'null'");
+
+		Message<String> unknownFunctionMessage = MessageBuilder.withPayload("hello")
+			.setHeader(FunctionProperties.ROUTING_EXPRESSION, "'nonExistentFn'")
+			.build();
+		assertThatIllegalArgumentException().isThrownBy(() -> function.apply(unknownFunctionMessage))
+			.withMessageContaining("'nonExistentFn'")
+			.withMessageNotContaining("'null'");
+	}
+
+	@SuppressWarnings("unchecked")
+	@Test
+	public void testRoutingExpressionCacheBounded() {
+		FunctionCatalog functionCatalog = this.configureCatalog();
+		RoutingFunction router = this.context.getBean(RoutingFunction.class);
+		assertThat(functionCatalog).isNotNull();
+
+		for (int i = 0; i < 260; i++) {
+			String expr = "headers['k'] == '" + i + "' ? 'uppercase' : 'uppercase'";
+			Message<String> message = MessageBuilder.withPayload("hello")
+				.setHeader("k", String.valueOf(i))
+				.setHeader(FunctionProperties.ROUTING_EXPRESSION, expr)
+				.build();
+			assertThat(router.apply(message)).isEqualTo("HELLO");
+		}
+
+		Map<String, ?> cache = (Map<String, ?>) ReflectionTestUtils.getField(router, "expressionCache");
+		assertThat(cache).isNotNull();
+		assertThat(cache).hasSize(256);
 	}
 
 	@EnableAutoConfiguration

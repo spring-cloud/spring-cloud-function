@@ -18,6 +18,7 @@ package org.springframework.cloud.function.context.catalog;
 
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
 import org.apache.commons.logging.Log;
@@ -50,6 +51,8 @@ class HeaderEnricher implements Function<Object, Object> {
 
 	private final SpelExpressionParser spelParser = new SpelExpressionParser();
 
+	private final Map<String, Expression> expressionCache = new ConcurrentHashMap<>();
+
 	private final StandardEvaluationContext evalContext = new StandardEvaluationContext();
 
 	@SuppressWarnings("unchecked")
@@ -65,25 +68,29 @@ class HeaderEnricher implements Function<Object, Object> {
 	@Override
 	public Object apply(Object input) {
 		if (input instanceof Message<?>) {
-			MessageBuilder<?> messageBuilder = MessageBuilder.fromMessage((Message<?>) input);
 			Map<String, String> mappings = this.headerExpressions.get("0");
-			for (Entry<String, String> keyValueExpressionEntry : mappings.entrySet()) {
-				Expression expression = this.spelParser.parseExpression(keyValueExpressionEntry.getValue());
-				try {
-					Object value = expression.getValue(this.evalContext, input, Object.class);
-					messageBuilder.setHeader(keyValueExpressionEntry.getKey(), value);
-				}
-				catch (Exception e) {
-					String message = "Failed while evaluating expression \"" + keyValueExpressionEntry.getValue() + "\"  on incoming message";
-					if (logger.isDebugEnabled()) {
-						logger.warn(message + ": " + input, e);
+			if (mappings != null && !mappings.isEmpty()) {
+				MessageBuilder<?> messageBuilder = MessageBuilder.fromMessage((Message<?>) input);
+				for (Entry<String, String> keyValueExpressionEntry : mappings.entrySet()) {
+					Expression expression = this.expressionCache.computeIfAbsent(keyValueExpressionEntry.getValue(),
+							this.spelParser::parseExpression);
+					try {
+						Object value = expression.getValue(this.evalContext, input, Object.class);
+						messageBuilder.setHeader(keyValueExpressionEntry.getKey(), value);
 					}
-					else {
-						logger.warn(message);
+					catch (Exception e) {
+						String message = "Failed while evaluating expression \"" + keyValueExpressionEntry.getValue()
+								+ "\" on incoming message";
+						if (logger.isDebugEnabled()) {
+							logger.warn(message, e);
+						}
+						else {
+							logger.warn(message);
+						}
 					}
 				}
+				input = messageBuilder.build();
 			}
-			input = messageBuilder.build();
 		}
 
 		return input;
