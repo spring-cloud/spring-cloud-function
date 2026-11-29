@@ -19,6 +19,7 @@ package org.springframework.cloud.function.context.config;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -42,6 +43,7 @@ import org.springframework.expression.spel.support.SimpleEvaluationContext;
 import org.springframework.expression.spel.support.StandardEvaluationContext;
 import org.springframework.messaging.Message;
 import org.springframework.util.Assert;
+import org.springframework.util.ConcurrentLruCache;
 import org.springframework.util.StringUtils;
 
 /**
@@ -73,7 +75,16 @@ public class RoutingFunction implements Function<Object, Object> {
 	private final SimpleEvaluationContext headerEvalContext = SimpleEvaluationContext
 			.forPropertyAccessors(DataBindingPropertyAccessor.forReadOnlyAccess()).build();
 
+	/**
+	 * The maximum number of parsed expressions that are kept. Expressions supplied by messages must not
+	 * be able to grow the cache without limit.
+	 */
+	private static final int MAX_PARSED_EXPRESSIONS = 256;
+
 	private final SpelExpressionParser spelParser = new SpelExpressionParser();
+
+	private final ConcurrentLruCache<String, Expression> parsedExpressions =
+			new ConcurrentLruCache<>(MAX_PARSED_EXPRESSIONS, this.spelParser::parseExpression);
 
 	private final FunctionCatalog functionCatalog;
 
@@ -151,7 +162,8 @@ public class RoutingFunction implements Function<Object, Object> {
 				else {
 					throw new IllegalStateException("Failed to establish route, since neither were provided: "
 							+ "'spring.cloud.function.definition' as Message header or as application property or "
-							+ "'spring.cloud.function.routing-expression' as application property. Incoming message: " + input);
+							+ "'spring.cloud.function.routing-expression' as application property. Incoming message: "
+							+ describe(message));
 				}
 			}
 		}
@@ -241,17 +253,30 @@ public class RoutingFunction implements Function<Object, Object> {
 		return functionFromExpression(routingExpression, input, false);
 	}
 
+	// VisibleForTesting
+	int parsedExpressionCount() {
+		return this.parsedExpressions.size();
+	}
+
+	/**
+	 * Describes a message without exposing its payload or the values of its headers, which may be sensitive.
+	 */
+	private static String describe(Message<?> message) {
+		return "payload of type " + message.getPayload().getClass().getName() + ", headers "
+				+ new TreeSet<>(message.getHeaders().keySet());
+	}
+
 	private FunctionInvocationWrapper functionFromExpression(String routingExpression, Object input, boolean isViaHeader) {
-		Expression expression = spelParser.parseExpression(routingExpression);
+		Expression expression = this.parsedExpressions.get(routingExpression);
 		if (input instanceof Message) {
 			input = MessageUtils.toCaseInsensitiveHeadersStructure((Message<?>) input);
 		}
 
 		String definition = isViaHeader ? expression.getValue(this.headerEvalContext, input, String.class) : expression.getValue(this.evalContext, input, String.class);
-		Assert.hasText(definition, "Failed to resolve function name based on routing expression '" + functionProperties.getRoutingExpression() + "'");
+		Assert.hasText(definition, "Failed to resolve function name based on routing expression '" + routingExpression + "'");
 		FunctionInvocationWrapper function = this.resolveFunction(definition);
 		Assert.notNull(function, "Failed to lookup function to route to based on the expression '"
-				+ functionProperties.getRoutingExpression() + "' which resolved to '" + definition + "' function definition.");
+				+ routingExpression + "' which resolved to '" + definition + "' function definition.");
 		if (logger.isDebugEnabled()) {
 			logger.debug("Resolved function from provided [routing-expression]  " + routingExpression);
 		}

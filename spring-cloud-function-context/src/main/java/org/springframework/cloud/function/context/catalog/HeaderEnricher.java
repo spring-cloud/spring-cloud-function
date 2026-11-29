@@ -18,6 +18,7 @@ package org.springframework.cloud.function.context.catalog;
 
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
 import org.apache.commons.logging.Log;
@@ -52,6 +53,9 @@ class HeaderEnricher implements Function<Object, Object> {
 
 	private final StandardEvaluationContext evalContext = new StandardEvaluationContext();
 
+	// the expressions come from the configuration, so there is a limited number of them
+	private final Map<String, Expression> parsedExpressions = new ConcurrentHashMap<>();
+
 	@SuppressWarnings("unchecked")
 	HeaderEnricher(Map<String, Object> headerExpressions, @Nullable BeanResolver beanResolver) {
 		Assert.notEmpty(headerExpressions, "'headerExpressions' must not be null or empty");
@@ -62,21 +66,31 @@ class HeaderEnricher implements Function<Object, Object> {
 		}
 	}
 
+	// VisibleForTesting
+	int parsedExpressionCount() {
+		return this.parsedExpressions.size();
+	}
+
 	@Override
 	public Object apply(Object input) {
 		if (input instanceof Message<?>) {
-			MessageBuilder<?> messageBuilder = MessageBuilder.fromMessage((Message<?>) input);
 			Map<String, String> mappings = this.headerExpressions.get("0");
+			if (mappings == null) {
+				return input;
+			}
+			MessageBuilder<?> messageBuilder = MessageBuilder.fromMessage((Message<?>) input);
 			for (Entry<String, String> keyValueExpressionEntry : mappings.entrySet()) {
-				Expression expression = this.spelParser.parseExpression(keyValueExpressionEntry.getValue());
+				Expression expression = this.parsedExpressions.computeIfAbsent(keyValueExpressionEntry.getValue(),
+						this.spelParser::parseExpression);
 				try {
 					Object value = expression.getValue(this.evalContext, input, Object.class);
 					messageBuilder.setHeader(keyValueExpressionEntry.getKey(), value);
 				}
 				catch (Exception e) {
+					// the message itself is not logged since its payload and headers may be sensitive
 					String message = "Failed while evaluating expression \"" + keyValueExpressionEntry.getValue() + "\"  on incoming message";
 					if (logger.isDebugEnabled()) {
-						logger.warn(message + ": " + input, e);
+						logger.warn(message, e);
 					}
 					else {
 						logger.warn(message);
