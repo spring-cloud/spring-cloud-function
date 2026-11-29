@@ -30,11 +30,11 @@ public abstract class MessageUtils {
 	/**
 	 * Value for 'message-type' typically use as header key.
 	 */
-	public static String MESSAGE_TYPE = "message-type";
+	public static final String MESSAGE_TYPE = "message-type";
 	/**
 	 * Value for 'target-protocol' typically use as header key.
 	 */
-	public static String SOURCE_TYPE = "source-type";
+	public static final String SOURCE_TYPE = "source-type";
 
 	/**
 	 * Returns (payload, headers) structure identical to `message` while substituting headers with case insensitive map.

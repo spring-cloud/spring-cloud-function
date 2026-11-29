@@ -52,7 +52,7 @@ public class FunctionRegistration<T> implements BeanNameAware {
 	 * <br>
 	 * NOTE: This is not intended as oublis API
 	 */
-	public static String REGISTRATION_NAME_SUFFIX = "_registration";
+	public static final String REGISTRATION_NAME_SUFFIX = "_registration";
 
 	private final Set<String> names = new LinkedHashSet<>();
 

@@ -17,6 +17,7 @@
 package org.springframework.cloud.function.cloudevent;
 
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.UUID;
 
 import org.apache.commons.logging.Log;
@@ -82,6 +83,9 @@ public class CloudEventsFunctionInvocationHelper implements FunctionInvocationHe
 			return CloudEventMessageUtils.toCanonical(input, (MessageConverter) inputConverter);
 		}
 		catch (Exception e) {
+			if (logger.isDebugEnabled()) {
+				logger.debug("Input message could not be canonicalized as a Cloud Event and is used as is: " + e);
+			}
 			return input;
 		}
 	}
@@ -92,8 +96,12 @@ public class CloudEventsFunctionInvocationHelper implements FunctionInvocationHe
 
 	@Override
 	public Message<?> postProcessResult(Object result, Message<?> input) {
+		if (result == null) {
+			return null;
+		}
 		Object convertedResult = result;
-		if (this.messageConverter != null && CLOUD_EVENT_CLASS != null && CLOUD_EVENT_CLASS.isAssignableFrom(result.getClass())) {
+		if (this.messageConverter != null && input != null && CLOUD_EVENT_CLASS != null
+				&& CLOUD_EVENT_CLASS.isAssignableFrom(result.getClass())) {
 			convertedResult = this.messageConverter.toMessage(result, input.getHeaders());
 		}
 
@@ -134,7 +142,7 @@ public class CloudEventsFunctionInvocationHelper implements FunctionInvocationHe
 			messageBuilder = CloudEventMessageBuilder
 					.withData(result)
 					.setId(UUID.randomUUID().toString())
-					.setSource(URI.create("http://spring.io/" + getApplicationName()))
+					.setSource(defaultSource(getApplicationName()))
 					.setType(result.getClass().getName());
 		}
 
@@ -147,6 +155,17 @@ public class CloudEventsFunctionInvocationHelper implements FunctionInvocationHe
 			logger.debug("Cloud Event result message: " + resultMessage);
 		}
 		return resultMessage;
+	}
+
+	private static URI defaultSource(String applicationName) {
+		try {
+			// the multi-argument constructor quotes characters that are not allowed in a path
+			return new URI("http", "spring.io", "/" + applicationName, null);
+		}
+		catch (URISyntaxException ex) {
+			throw new IllegalStateException("The application name '" + applicationName
+					+ "' can not be used to build the source of a Cloud Event", ex);
+		}
 	}
 
 	private String getApplicationName() {

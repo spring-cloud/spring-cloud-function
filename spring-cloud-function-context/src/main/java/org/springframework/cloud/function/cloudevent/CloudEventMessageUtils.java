@@ -19,6 +19,7 @@ package org.springframework.cloud.function.cloudevent;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -69,91 +70,91 @@ public final class CloudEventMessageUtils {
 	}
 
 	//=========== INTERNAL USE ONLY ==
-	static String _DATA = "data";
+	static final String _DATA = "data";
 
-	static String _ID = "id";
+	static final String _ID = "id";
 
-	static String _SOURCE = "source";
+	static final String _SOURCE = "source";
 
-	static String _SPECVERSION = "specversion";
+	static final String _SPECVERSION = "specversion";
 
-	static String _TYPE = "type";
+	static final String _TYPE = "type";
 
-	static String _DATACONTENTTYPE = "datacontenttype";
+	static final String _DATACONTENTTYPE = "datacontenttype";
 
-	static String _DATASCHEMA = "dataschema";
+	static final String _DATASCHEMA = "dataschema";
 
-	static String _SCHEMAURL = "schemaurl";
+	static final String _SCHEMAURL = "schemaurl";
 
-	static String _SUBJECT = "subject";
+	static final String _SUBJECT = "subject";
 
-	static String _TIME = "time";
+	static final String _TIME = "time";
 	// ================================
 
 	/**
 	 * String value of 'cloudevent'. Typically used as {@link MessageUtils#MESSAGE_TYPE}
 	 */
-	public static String CLOUDEVENT_VALUE = "cloudevent";
+	public static final String CLOUDEVENT_VALUE = "cloudevent";
 
 	/**
 	 * String value of 'application/cloudevents' mime type.
 	 */
-	public static String APPLICATION_CLOUDEVENTS_VALUE = "application/cloudevents";
+	public static final String APPLICATION_CLOUDEVENTS_VALUE = "application/cloudevents";
 
 	/**
 	 * {@link MimeType} instance representing 'application/cloudevents' mime type.
 	 */
-	public static MimeType APPLICATION_CLOUDEVENTS = MimeTypeUtils.parseMimeType(APPLICATION_CLOUDEVENTS_VALUE);
+	public static final MimeType APPLICATION_CLOUDEVENTS = MimeTypeUtils.parseMimeType(APPLICATION_CLOUDEVENTS_VALUE);
 
 	/**
 	 * Prefix for attributes.
 	 */
-	public static String DEFAULT_ATTR_PREFIX = "ce-";
+	public static final String DEFAULT_ATTR_PREFIX = "ce-";
 
 	/**
 	 * AMQP attributes prefix.
 	 */
-	public static String AMQP_ATTR_PREFIX = "cloudEvents:";
+	public static final String AMQP_ATTR_PREFIX = "cloudEvents:";
 
 	/**
 	 * Prefix for attributes.
 	 */
-	public static String KAFKA_ATTR_PREFIX = "ce_";
+	public static final String KAFKA_ATTR_PREFIX = "ce_";
 
 	/**
 	 * Value for 'data' attribute.
 	 */
-	public static String DATA = DEFAULT_ATTR_PREFIX + _DATA;
+	public static final String DATA = DEFAULT_ATTR_PREFIX + _DATA;
 
 	/**
 	 * Value for 'id' attribute.
 	 */
-	public static String ID = DEFAULT_ATTR_PREFIX + _ID;
+	public static final String ID = DEFAULT_ATTR_PREFIX + _ID;
 
 	/**
 	 * Value for 'source' attribute.
 	 */
-	public static String SOURCE = DEFAULT_ATTR_PREFIX + _SOURCE;
+	public static final String SOURCE = DEFAULT_ATTR_PREFIX + _SOURCE;
 
 	/**
 	 * Value for 'specversion' attribute.
 	 */
-	public static String SPECVERSION = DEFAULT_ATTR_PREFIX + _SPECVERSION;
+	public static final String SPECVERSION = DEFAULT_ATTR_PREFIX + _SPECVERSION;
 
 	/**
 	 * Value for 'type' attribute.
 	 */
-	public static String TYPE = DEFAULT_ATTR_PREFIX + _TYPE;
+	public static final String TYPE = DEFAULT_ATTR_PREFIX + _TYPE;
 
 	/**
 	 * Value for 'datacontenttype' attribute.
 	 */
-	public static String DATACONTENTTYPE = DEFAULT_ATTR_PREFIX + _DATACONTENTTYPE;
+	public static final String DATACONTENTTYPE = DEFAULT_ATTR_PREFIX + _DATACONTENTTYPE;
 
 	/**
 	 * Value for 'dataschema' attribute.
 	 */
-	public static String DATASCHEMA = DEFAULT_ATTR_PREFIX + _DATASCHEMA;
+	public static final String DATASCHEMA = DEFAULT_ATTR_PREFIX + _DATASCHEMA;
 
 	/**
 	 * V03 name for 'dataschema' attribute.
@@ -163,21 +164,17 @@ public final class CloudEventMessageUtils {
 	/**
 	 * Value for 'subject' attribute.
 	 */
-	public static String SUBJECT = DEFAULT_ATTR_PREFIX + _SUBJECT;
+	public static final String SUBJECT = DEFAULT_ATTR_PREFIX + _SUBJECT;
 
 	/**
 	 * Value for 'time' attribute.
 	 */
-	public static String TIME = DEFAULT_ATTR_PREFIX + _TIME;
+	public static final String TIME = DEFAULT_ATTR_PREFIX + _TIME;
 
 
 	public static String getId(Message<?> message) {
 		String prefix = determinePrefixToUse(message.getHeaders());
-		Object value = message.getHeaders().get(prefix + MessageHeaders.ID);
-		if (value instanceof byte[] v) {
-			value = toString(v);
-		}
-		return (String) value;
+		return asString(message.getHeaders().get(prefix + MessageHeaders.ID));
 	}
 
 	public static URI getSource(Message<?> message) {
@@ -187,20 +184,12 @@ public final class CloudEventMessageUtils {
 
 	public static String getSpecVersion(Message<?> message) {
 		String prefix = determinePrefixToUse(message.getHeaders());
-		Object value = message.getHeaders().get(prefix + _SPECVERSION);
-		if (value instanceof byte[] v) {
-			value = toString(v);
-		}
-		return (String) value;
+		return asString(message.getHeaders().get(prefix + _SPECVERSION));
 	}
 
 	public static String getType(Message<?> message) {
 		String prefix = determinePrefixToUse(message.getHeaders());
-		Object value = message.getHeaders().get(prefix + _TYPE);
-		if (value instanceof byte[] v) {
-			value = toString(v);
-		}
-		return (String) value;
+		return asString(message.getHeaders().get(prefix + _TYPE));
 	}
 
 	public static String getDataContentType(Message<?> message) {
@@ -225,17 +214,26 @@ public final class CloudEventMessageUtils {
 
 	public static String getSubject(Message<?> message) {
 		String prefix = determinePrefixToUse(message.getHeaders());
-		Object value = message.getHeaders().get(prefix + _SUBJECT);
-		if (value instanceof byte[] v) {
-			value = toString(v);
-		}
-		return (String) value;
+		return asString(message.getHeaders().get(prefix + _SUBJECT));
 	}
 
 	public static OffsetDateTime getTime(Message<?> message) {
 		String prefix = determinePrefixToUse(message.getHeaders());
 		Object time = message.getHeaders().get(prefix + _TIME);
-		return time instanceof String ? OffsetDateTime.parse((String) time) : null;
+		if (time instanceof OffsetDateTime offsetDateTime) {
+			return offsetDateTime;
+		}
+		String value = asString(time);
+		if (value == null) {
+			return null;
+		}
+		try {
+			return OffsetDateTime.parse(value);
+		}
+		catch (DateTimeParseException ex) {
+			throw new IllegalArgumentException("Invalid value of the Cloud Event attribute '" + _TIME
+					+ "': it must be a RFC 3339 timestamp", ex);
+		}
 	}
 
 	@SuppressWarnings("unchecked")
@@ -266,7 +264,7 @@ public final class CloudEventMessageUtils {
 			inputMessage = MessageBuilder.fromMessage(inputMessage).setHeader(MessageHeaders.CONTENT_TYPE, headers.get("content-type")).build();
 		}
 		MimeType contentType = contentTypeResolver.resolve(inputMessage.getHeaders());
-		String inputContentType = (String) inputMessage.getHeaders().get(DATACONTENTTYPE);
+		String inputContentType = asString(inputMessage.getHeaders().get(DATACONTENTTYPE));
 		// first check the obvious and see if content-type is `cloudevents`
 		if (!isCloudEvent && contentType != null) {
 			// structured-mode
@@ -285,6 +283,10 @@ public final class CloudEventMessageUtils {
 						.setHeader(DATACONTENTTYPE, dataContentType).build();
 				Map<String, Object> structuredCloudEvent = (Map<String, Object>) messageConverter
 						.fromMessage(cloudEventMessage, Map.class);
+				if (structuredCloudEvent == null) {
+					// the body is not a structured Cloud Event we can read, leave the message as is
+					return inputMessage;
+				}
 				canonicalizeHeaders(structuredCloudEvent, true);
 				return buildBinaryMessageFromStructuredMap(structuredCloudEvent,
 						inputMessage.getHeaders(), dataContentType, messageConverter);
@@ -389,7 +391,7 @@ public final class CloudEventMessageUtils {
 		Object sv = messageHeaders.get(prefix + _SPECVERSION);
 		String specVersion = "";
 		if (sv != null) {
-			specVersion = sv instanceof String ? (String) sv : new String((byte[]) sv, StandardCharsets.UTF_8);
+			specVersion = asString(sv);
 		}
 		if (StringUtils.hasText(prefix) && (strict || StringUtils.hasText(specVersion))) {
 			return prefix;
@@ -498,16 +500,35 @@ public final class CloudEventMessageUtils {
 	}
 
 	private static URI safeGetURI(Map<String, Object> map, String key) {
-		Object uri = map.get(key);
-		if (uri != null) {
-			if (uri instanceof String) {
-				uri = URI.create((String) uri);
-			}
-			else if (uri instanceof byte[] u) {
-				uri = URI.create(toString(u));
-			}
+		Object value = map.get(key);
+		if (value instanceof URI uri) {
+			return uri;
 		}
-		return (URI) uri;
+		String uri = asString(value);
+		if (uri == null) {
+			return null;
+		}
+		try {
+			return URI.create(uri);
+		}
+		catch (IllegalArgumentException ex) {
+			throw new IllegalArgumentException("Invalid value of the Cloud Event attribute '"
+					+ key.substring(Math.max(key.lastIndexOf('-'), Math.max(key.lastIndexOf('_'), key.lastIndexOf(':'))) + 1)
+					+ "': it must be a valid URI", ex);
+		}
+	}
+
+	/**
+	 * Header values come from the transport and are not necessarily strings.
+	 */
+	private static String asString(Object value) {
+		if (value == null) {
+			return null;
+		}
+		if (value instanceof byte[] bytes) {
+			return toString(bytes);
+		}
+		return value.toString();
 	}
 
 	private static String toString(byte[] value) {
@@ -515,11 +536,11 @@ public final class CloudEventMessageUtils {
 	}
 
 	public static class Protocols {
-		static String AMQP = "amqp";
-		static String AVRO = "avro";
-		static String HTTP = "http";
-		static String JSON = "json";
-		static String KAFKA = "kafka";
+		static final String AMQP = "amqp";
+		static final String AVRO = "avro";
+		static final String HTTP = "http";
+		static final String JSON = "json";
+		static final String KAFKA = "kafka";
 	}
 
 }
