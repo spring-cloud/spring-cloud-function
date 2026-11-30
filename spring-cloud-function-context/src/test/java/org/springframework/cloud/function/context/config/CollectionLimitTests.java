@@ -190,10 +190,19 @@ public class CollectionLimitTests {
 
 	public static class Holder {
 
+		/**
+		 * Collection that is filled from a JSON array.
+		 */
 		public Set<String> names;
 
+		/**
+		 * Collection that is left empty.
+		 */
 		public Set<String> empty;
 
+		/**
+		 * List that is filled from a JSON array.
+		 */
 		public List<String> list;
 
 	}
