@@ -16,6 +16,8 @@
 
 package org.springframework.cloud.function.context.config;
 
+import java.nio.charset.StandardCharsets;
+
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 
@@ -57,6 +59,14 @@ public class JsonMessageConverterTests {
 		assertThat(converter.convertFromInternal(message, Person.class, null)).isInstanceOf(Person.class);
 		assertThat(converter.convertFromInternal(message, Object.class, null)).isInstanceOf(Person.class);
 		assertThat(converter.convertFromInternal(message, null, null)).isInstanceOf(Person.class);
+	}
+
+	@Test
+	public void failedConversionOfByteArrayToStringReturnsPayloadAsString() {
+		JsonMessageConverter converter = new JsonMessageConverter(new JacksonMapper(new ObjectMapper()));
+		Message<byte[]> message = MessageBuilder.withPayload("not json".getBytes(StandardCharsets.UTF_8))
+				.setHeader(MessageHeaders.CONTENT_TYPE, MimeTypeUtils.APPLICATION_JSON).build();
+		assertThat(converter.convertFromInternal(message, String.class, null)).isEqualTo("not json");
 	}
 
 	public static class Person {
