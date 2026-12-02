@@ -26,18 +26,26 @@ import java.util.Enumeration;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.slf4j.LoggerFactory;
 import tools.jackson.databind.ObjectMapper;
 
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.cloud.function.json.JacksonMapper;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageHeaders;
 import org.springframework.messaging.support.MessageBuilder;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.util.MimeTypeUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+@ExtendWith(OutputCaptureExtension.class)
 public class JsonMessageConverterAllowlistPackagingTests {
 
 	private static final String ALLOWLIST = "META-INF/deserializable.types";
@@ -49,6 +57,40 @@ public class JsonMessageConverterAllowlistPackagingTests {
 		Files.writeString(metaInf.resolve("deserializable.types"), Person.class.getName());
 
 		assertThat(convertWithAllowlistAt(directory.toUri().toURL())).isInstanceOf(Person.class);
+	}
+
+	@Test
+	public void logsIgnoredTypeParameterWhenNoAllowlistIsPresent(@TempDir Path temp, CapturedOutput output) throws Exception {
+		Path directory = Files.createDirectories(temp.resolve("classes"));
+		Logger converterLogger = (Logger) LoggerFactory.getLogger(JsonMessageConverter.class);
+		Level originalLevel = converterLogger.getLevel();
+		converterLogger.setLevel(Level.DEBUG);
+		try {
+			assertThat(convertWithAllowlistAt(directory.toUri().toURL())).isEqualTo("{\"name\":\"bill\"}");
+			assertThat(output).contains("Ignoring the 'type' parameter '" + Person.class.getName() + "'");
+		}
+		finally {
+			converterLogger.setLevel(originalLevel);
+		}
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
+	public void ignoresBlankAllowlistEntries(@TempDir Path temp) throws Exception {
+		Path directory = temp.resolve("classes");
+		Path metaInf = Files.createDirectories(directory.resolve("META-INF"));
+		Files.writeString(metaInf.resolve("deserializable.types"), " , \n\n" + Person.class.getName() + ", ,\n");
+
+		ClassLoader original = Thread.currentThread().getContextClassLoader();
+		try (URLClassLoader loader = allowlistLoader(directory.toUri().toURL())) {
+			Thread.currentThread().setContextClassLoader(loader);
+			JsonMessageConverter converter = new JsonMessageConverter(new JacksonMapper(new ObjectMapper()));
+			assertThat((Iterable<String>) ReflectionTestUtils.getField(converter, "deserializableTypes"))
+					.containsExactly(Person.class.getName());
+		}
+		finally {
+			Thread.currentThread().setContextClassLoader(original);
+		}
 	}
 
 	@Test
