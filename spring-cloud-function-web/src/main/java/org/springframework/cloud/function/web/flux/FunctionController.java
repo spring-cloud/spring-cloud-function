@@ -111,7 +111,7 @@ public class FunctionController {
 			@RequestBody(required = false) String body) {
 		FunctionWrapper wrapper = wrapper(request);
 		FunctionWebRequestProcessingHelper.assertFunctionValidForMethod("DELETE", wrapper, this.functionHttpProperties);
-		return (Mono<ResponseEntity<?>>) FunctionWebRequestProcessingHelper.processRequest(wrapper, body, false,
+		return (Mono<ResponseEntity<?>>) FunctionWebRequestProcessingHelper.processRequest(wrapper, body != null ? body : wrapper.getArgument(), false,
 				functionHttpProperties.getIgnoredHeaders(), functionHttpProperties.getRequestOnlyHeaders());
 	}
 
