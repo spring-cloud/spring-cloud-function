@@ -49,6 +49,7 @@ import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.reactivestreams.Publisher;
@@ -58,6 +59,8 @@ import tools.jackson.databind.ObjectMapper;
 
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.cloud.function.context.FunctionCatalog;
 import org.springframework.cloud.function.context.FunctionRegistration;
 import org.springframework.cloud.function.context.FunctionRegistry;
@@ -977,6 +980,55 @@ public class SimpleFunctionRegistryTests {
 						"--spring.main.lazy-initialization=true");
 		FunctionCatalog catalog = context.getBean(FunctionCatalog.class);
 		return catalog;
+	}
+
+	@Test
+	@SuppressWarnings({ "unchecked", "rawtypes" })
+	public void testNonListOutputCollectionOfNonComparableValuesKeepsItsOrder() {
+		SimpleFunctionRegistry catalog = new SimpleFunctionRegistry(this.conversionService, this.messageConverter,
+				new GsonMapper(new Gson()));
+		Function<String, Message<String>> function = v -> MessageBuilder.withPayload(v).build();
+		catalog.register(new FunctionRegistration<>(function, "function")
+				.type(ResolvableType.forClassWithGenerics(Function.class, ResolvableType.forClass(String.class),
+						ResolvableType.forClassWithGenerics(Message.class, String.class)).getType()));
+		FunctionInvocationWrapper wrapper = catalog.lookup("function");
+
+		Collection<Object> output = new java.util.LinkedHashSet<>();
+		output.add(MessageBuilder.withPayload("b").build());
+		output.add(MessageBuilder.withPayload("a").build());
+		output.add(MessageBuilder.withPayload("c").build());
+
+		Object result = ReflectionTestUtils.invokeMethod(wrapper, "convertMultipleOutputValuesIfNecessary", output,
+				new String[] {"application/json"});
+
+		assertThat(result).isInstanceOf(java.util.Set.class);
+		assertThat(((Collection<Message<?>>) result).stream().map(m -> new String((byte[]) m.getPayload())))
+				.containsExactly("\"b\"", "\"a\"", "\"c\"");
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	public void testConsumerFailureAfterPublisherSupplierIsLogged(CapturedOutput output) {
+		SimpleFunctionRegistry catalog = new SimpleFunctionRegistry(this.conversionService, this.messageConverter,
+				new GsonMapper(new Gson()));
+		Supplier<Flux<String>> supplier = () -> Flux.just("a", "b");
+		catalog.register(new FunctionRegistration<>(supplier, "supplier")
+				.type(ResolvableType.forClassWithGenerics(Supplier.class,
+						ResolvableType.forClassWithGenerics(Flux.class, String.class)).getType()));
+		List<String> consumed = new ArrayList<>();
+		Consumer<String> consumer = v -> {
+			consumed.add(v);
+			throw new IllegalStateException("boom " + v);
+		};
+		catalog.register(new FunctionRegistration<>(consumer, "consumer")
+				.type(ResolvableType.forClassWithGenerics(Consumer.class, String.class).getType()));
+
+		FunctionInvocationWrapper composed = catalog.lookup("supplier|consumer");
+		composed.apply(null);
+
+		// the failure is handled and logged, and the stream is cancelled after the first failure
+		assertThat(consumed).containsExactly("a");
+		assertThat(output).contains("Consumer failed to process a value");
 	}
 
 	@EnableAutoConfiguration

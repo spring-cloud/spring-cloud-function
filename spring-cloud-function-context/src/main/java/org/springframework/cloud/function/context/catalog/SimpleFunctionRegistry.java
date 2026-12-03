@@ -26,13 +26,13 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.TreeSet;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
@@ -1634,7 +1634,7 @@ public class SimpleFunctionRegistry implements FunctionRegistry {
 		@SuppressWarnings("unchecked")
 		private Object convertMultipleOutputValuesIfNecessary(Object output, String[] contentType) {
 			Collection outputCollection = ObjectUtils.isArray(output) ? CollectionUtils.arrayToList(output) : (Collection) output;
-			Collection convertedOutputCollection = outputCollection instanceof List ? new ArrayList<>() : new TreeSet<>();
+			Collection convertedOutputCollection = outputCollection instanceof List ? new ArrayList<>() : new LinkedHashSet<>();
 			Type type = this.isOutputTypeMessage() ? FunctionTypeUtils.getGenericType(this.outputType) : this.outputType;
 			for (Object outToConvert : outputCollection) {
 				Object result = this.convertOutputIfNecessary(outToConvert, type, contentType);
@@ -1740,9 +1740,12 @@ public class SimpleFunctionRegistry implements FunctionRegistry {
 			this.targetConsumer = targetConsumer;
 		}
 
+		private static final Log logger = LogFactory.getLog(ConsumerWrapper.class);
+
 		@Override
 		public void accept(Flux messageFlux) {
-			messageFlux.doOnNext(this.targetConsumer).subscribe();
+			messageFlux.doOnNext(this.targetConsumer)
+					.subscribe(null, ex -> logger.error("Consumer failed to process a value", (Throwable) ex));
 		}
 
 	}
