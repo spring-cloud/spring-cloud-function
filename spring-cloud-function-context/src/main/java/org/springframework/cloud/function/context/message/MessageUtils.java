@@ -42,6 +42,15 @@ public abstract class MessageUtils {
 	public static final String SOURCE_TYPE = "source-type";
 
 	/**
+	 * Checks, without a compile time dependency on Spring Kafka, whether the value is a {@code KafkaNull} tombstone.
+	 * @param value the value to check, may be null
+	 * @return true if the value is a {@code org.springframework.kafka.support.KafkaNull}
+	 */
+	public static boolean isKafkaNull(Object value) {
+		return value != null && "org.springframework.kafka.support.KafkaNull".equals(value.getClass().getName());
+	}
+
+	/**
 	 * Returns (payload, headers) structure identical to `message` while substituting headers with case insensitive map.
 	 */
 	public static MessageStructureWithCaseInsensitiveHeaderKeys toCaseInsensitiveHeadersStructure(Message<?> message) {

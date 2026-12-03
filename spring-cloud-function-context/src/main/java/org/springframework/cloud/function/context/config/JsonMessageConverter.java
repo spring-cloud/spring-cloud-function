@@ -27,6 +27,7 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 
 import org.springframework.cloud.function.cloudevent.CloudEventMessageUtils;
+import org.springframework.cloud.function.context.message.MessageUtils;
 import org.springframework.cloud.function.json.JsonMapper;
 import org.springframework.core.GenericTypeResolver;
 import org.springframework.core.MethodParameter;
@@ -166,7 +167,7 @@ public class JsonMessageConverter extends AbstractMessageConverter {
 	@Override
 	protected Object convertToInternal(Object payload, @Nullable MessageHeaders headers,
 			@Nullable Object conversionHint) {
-		if (payload.getClass().getName().equals("org.springframework.kafka.support.KafkaNull")) {
+		if (MessageUtils.isKafkaNull(payload)) {
 			return payload;
 		}
 		return jsonMapper.toJson(payload);

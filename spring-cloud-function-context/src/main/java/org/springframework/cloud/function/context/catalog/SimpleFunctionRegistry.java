@@ -59,6 +59,7 @@ import org.springframework.cloud.function.context.FunctionRegistry;
 import org.springframework.cloud.function.context.PostProcessingFunction;
 import org.springframework.cloud.function.context.config.KotlinLambdaToFunctionAutoConfiguration;
 import org.springframework.cloud.function.context.config.RoutingFunction;
+import org.springframework.cloud.function.context.message.MessageUtils;
 import org.springframework.cloud.function.core.FunctionInvocationHelper;
 import org.springframework.cloud.function.json.JsonMapper;
 import org.springframework.context.expression.BeanFactoryResolver;
@@ -1057,26 +1058,16 @@ public class SimpleFunctionRegistry implements FunctionRegistry {
 
 		@SuppressWarnings("unchecked")
 		private Object invokeFunction(Object convertedInput) {
-			Object result;
-			if (!this.isTypePublisher(this.inputType) && convertedInput instanceof Publisher publisherInput) {
-				result = publisherInput instanceof Mono
-						? Mono.from(publisherInput).map(this::invokeFunctionAndEnrichResultIfNecessary)
-							.doOnError(ex -> logger.error("Failed to invoke function '" + this.functionDefinition + "'", (Throwable) ex))
-						: Flux.from(publisherInput).map(this::invokeFunctionAndEnrichResultIfNecessary)
-							.doOnError(ex -> logger.error("Failed to invoke function '" + this.functionDefinition + "'", (Throwable) ex));
-			}
-			else {
-				result = this.invokeFunctionAndEnrichResultIfNecessary(convertedInput);
-				if (result instanceof Flux flux) {
-					result = flux.doOnError(ex -> logger.error("Failed to invoke function '"
-							+ this.functionDefinition + "'", (Throwable) ex));
-				}
-				else if (result instanceof Mono mono) {
-					result = mono.doOnError(ex -> logger.error("Failed to invoke function '"
-							+ this.functionDefinition + "'", (Throwable) ex));
-				}
-			}
-			return result;
+			Object result = !this.isTypePublisher(this.inputType) && convertedInput instanceof Publisher publisherInput
+					? mapEach(publisherInput, this::invokeFunctionAndEnrichResultIfNecessary)
+					: this.invokeFunctionAndEnrichResultIfNecessary(convertedInput);
+			return result instanceof Mono || result instanceof Flux ? this.logErrors((Publisher<?>) result) : result;
+		}
+
+		private Publisher<?> logErrors(Publisher<?> publisher) {
+			Consumer<Throwable> onError = ex -> logger
+					.error("Failed to invoke function '" + this.functionDefinition + "'", ex);
+			return publisher instanceof Mono<?> mono ? mono.doOnError(onError) : Flux.from(publisher).doOnError(onError);
 		}
 
 		/*
@@ -1087,17 +1078,9 @@ public class SimpleFunctionRegistry implements FunctionRegistry {
 			AtomicReference<Message<?>> firstInputMessage = new AtomicReference<>();
 
 			Object inputValue;
-			if (value instanceof Flux flux) {
-				inputValue = flux.map(v -> {
+			if (value instanceof Mono || value instanceof Flux) {
+				inputValue = mapEach((Publisher<?>) value, v -> {
 					if (v instanceof OriginalMessageHolder originalMessageHolder && firstInputMessage.get() == null) {
-						firstInputMessage.set(originalMessageHolder.originalMessage());
-					}
-					return this.extractValueFromOriginalValueHolderIfNecessary(v);
-				});
-			}
-			else if (value instanceof Mono mono) {
-				inputValue = mono.map(v -> {
-					if (v instanceof OriginalMessageHolder originalMessageHolder) {
 						firstInputMessage.set(originalMessageHolder.originalMessage());
 					}
 					return this.extractValueFromOriginalValueHolderIfNecessary(v);
@@ -1116,12 +1099,7 @@ public class SimpleFunctionRegistry implements FunctionRegistry {
 			}
 
 			Object result;
-			if (inputValue != null && inputValue.getClass().getName().equals("org.springframework.kafka.support.KafkaNull")) {
-				result = ((Function) this.target).apply(null);
-			}
-			else {
-				result = ((Function) this.target).apply(inputValue);
-			}
+			result = ((Function) this.target).apply(MessageUtils.isKafkaNull(inputValue) ? null : inputValue);
 
 			if (result instanceof Publisher && functionInvocationHelper != null) {
 				result = this.postProcessFunction((Publisher) result, firstInputMessage);
@@ -1140,26 +1118,9 @@ public class SimpleFunctionRegistry implements FunctionRegistry {
 					&& !FunctionTypeUtils.getRawType(FunctionTypeUtils.getImmediateGenericType(this.outputType, 0))
 						.isAssignableFrom(Void.class)) {
 
-					if (result instanceof Mono) {
-						return Mono.from((result)).map(v -> {
-							if (firstInputMessage.get() != null && CloudEventMessageUtils
-									.isCloudEvent(firstInputMessage.get())) {
-								return functionInvocationHelper.postProcessResult(v,
-										firstInputMessage.get());
-							}
-							return v;
-						});
-					}
-					else {
-						return Flux.from((result)).map(v -> {
-							if (firstInputMessage.get() != null && CloudEventMessageUtils
-									.isCloudEvent(firstInputMessage.get())) {
-								return functionInvocationHelper.postProcessResult(v,
-										firstInputMessage.get());
-							}
-							return v;
-						});
-					}
+					return mapEach(result, v -> firstInputMessage.get() != null
+							&& CloudEventMessageUtils.isCloudEvent(firstInputMessage.get())
+									? functionInvocationHelper.postProcessResult(v, firstInputMessage.get()) : v);
 				}
 			}
 
@@ -1171,39 +1132,22 @@ public class SimpleFunctionRegistry implements FunctionRegistry {
 		 */
 		@SuppressWarnings("unchecked")
 		private Object invokeConsumer(Object convertedInput) {
-			Object result = null;
-			if (this.isTypePublisher(this.inputType)) {
-				if (convertedInput instanceof Flux fluxInput) {
-					result = fluxInput
-							.transform(flux -> {
-								flux =  Flux.from((Publisher) flux).map(this::extractValueFromOriginalValueHolderIfNecessary);
-								((Consumer) this.target).accept(flux);
-								return Mono.ignoreElements((Flux) flux);
-							}).then();
+			Consumer consumer = (Consumer) this.target;
+			if (convertedInput instanceof Publisher publisherInput) {
+				Publisher<Object> values = mapEach(publisherInput, this::extractValueFromOriginalValueHolderIfNecessary);
+				if (this.isTypePublisher(this.inputType)) {
+					consumer.accept(values);
+					return Mono.ignoreElements(values).then();
 				}
-				else {
-					result = ((Mono) convertedInput)
-							.transform(mono -> {
-								mono =  Mono.from((Publisher) mono).map(this::extractValueFromOriginalValueHolderIfNecessary);
-								((Consumer) this.target).accept(mono);
-								return Mono.ignoreElements((Mono) mono);
-							}).then();
-				}
+				return Flux.from(values).doOnNext(consumer).then();
 			}
-			else if (convertedInput instanceof Publisher publisherInput) {
-				result = convertedInput instanceof Mono
-						? Mono.from(publisherInput)
-								.map(this::extractValueFromOriginalValueHolderIfNecessary)
-								.doOnNext((Consumer) this.target).then()
-						: Flux.from(publisherInput)
-								.map(this::extractValueFromOriginalValueHolderIfNecessary)
-								.doOnNext((Consumer) this.target).then();
-			}
-			else {
-				Object extractedValue = this.extractValueFromOriginalValueHolderIfNecessary(convertedInput);
-				((Consumer) this.target).accept(extractedValue);
-			}
-			return result;
+			consumer.accept(this.extractValueFromOriginalValueHolderIfNecessary(convertedInput));
+			return null;
+		}
+
+		@SuppressWarnings("unchecked")
+		private static Publisher<Object> mapEach(Publisher<?> publisher, Function<Object, Object> mapper) {
+			return publisher instanceof Mono ? Mono.from(publisher).map(mapper) : Flux.from(publisher).map(mapper);
 		}
 
 		private Object extractValueFromOriginalValueHolderIfNecessary(Object input) {
@@ -1279,8 +1223,7 @@ public class SimpleFunctionRegistry implements FunctionRegistry {
 			}
 			else if (input instanceof Message) {
 				input = this.filterOutHeaders((Message) input);
-				if (this.isInputTypeMessage()
-						&& ((Message) input).getPayload().getClass().getName().equals("org.springframework.kafka.support.KafkaNull")) {
+				if (this.isInputTypeMessage() && MessageUtils.isKafkaNull(((Message) input).getPayload())) {
 					return input;
 				}
 

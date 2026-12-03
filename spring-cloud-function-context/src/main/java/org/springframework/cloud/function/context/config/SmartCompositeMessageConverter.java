@@ -28,6 +28,7 @@ import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 
 import org.springframework.cloud.function.context.catalog.FunctionTypeUtils;
+import org.springframework.cloud.function.context.message.MessageUtils;
 import org.springframework.lang.Nullable;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageHeaders;
@@ -103,7 +104,7 @@ public class SmartCompositeMessageConverter extends CompositeMessageConverter {
 			List<MessageConverter> convertersSnapshot = snapshotConverters();
 			for (Object item : iterablePayload) {
 				boolean isConverted = false;
-				if (item == null || item.getClass().getName().startsWith("org.springframework.kafka.support.KafkaNull")) {
+				if (item == null || MessageUtils.isKafkaNull(item)) {
 					resultList.add(null);
 					isConverted = true;
 				}

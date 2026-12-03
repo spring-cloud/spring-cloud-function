@@ -45,6 +45,7 @@ import org.springframework.cloud.function.context.FunctionRegistry;
 import org.springframework.cloud.function.context.config.FunctionContextUtils;
 import org.springframework.cloud.function.context.config.KotlinLambdaToFunctionAutoConfiguration;
 import org.springframework.cloud.function.context.config.RoutingFunction;
+import org.springframework.cloud.function.context.message.MessageUtils;
 import org.springframework.cloud.function.core.FunctionInvocationHelper;
 import org.springframework.cloud.function.json.JsonMapper;
 import org.springframework.cloud.function.utils.KotlinUtils;
@@ -276,7 +277,7 @@ public class BeanFactoryAwareFunctionRegistry extends SimpleFunctionRegistry imp
 
 		Function wrapperFunction = message -> {
 			Object payload = ((Message) message).getPayload();
-			if (payload.getClass().getName().equals("org.springframework.kafka.support.KafkaNull")) {
+			if (MessageUtils.isKafkaNull(payload)) {
 				payload = null;
 			}
 			if (userFunction instanceof BiConsumer biConsumer) {
