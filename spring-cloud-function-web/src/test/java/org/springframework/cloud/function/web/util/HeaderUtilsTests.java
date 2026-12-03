@@ -103,7 +103,7 @@ class HeaderUtilsTests {
 	}
 
 	@Test
-	void fromMessageConvertsValuesAndUsesLastValueForMultiValueHeader() {
+	void fromMessageConvertsValuesAndKeepsAllValuesOfMultiValueHeader() {
 		MessageHeaders messageHeaders = MessageBuilder.withPayload("payload")
 				.setHeader("X-Count", 42)
 				.setHeader("X-Values", List.of("first", "last"))
@@ -112,7 +112,7 @@ class HeaderUtilsTests {
 		HttpHeaders result = HeaderUtils.fromMessage(messageHeaders);
 
 		assertThat(result.getFirst("x-count")).isEqualTo("42");
-		assertThat(result.getFirst("x-values")).isEqualTo("last");
+		assertThat(result.get("x-values")).containsExactly("first", "last");
 	}
 
 	@Test

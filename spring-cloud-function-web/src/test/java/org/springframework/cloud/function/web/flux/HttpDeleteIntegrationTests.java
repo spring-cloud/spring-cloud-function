@@ -42,8 +42,7 @@ import org.springframework.test.context.ContextConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Verifies HTTP DELETE handling of consumers on WebFlux. The argument derived from the path is
- * deliberately not asserted here, only a request body is.
+ * Verifies HTTP DELETE handling of consumers on WebFlux.
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {
 		"spring.main.web-application-type=reactive",
@@ -69,7 +68,7 @@ public class HttpDeleteIntegrationTests {
 				RequestEntity.delete(new URI("/deleteConsumer/123")).build(), Void.class);
 
 		assertThat(result.getStatusCode().is2xxSuccessful()).isTrue();
-		assertThat(this.test.deleted).hasSize(1);
+		assertThat(this.test.deleted).containsExactly("123");
 	}
 
 	@Test

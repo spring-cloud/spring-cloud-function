@@ -121,7 +121,7 @@ public final class HeaderUtils {
 			if (!IGNORED.containsHeader(name) && !containsIgnoreCase(ignoredHeders, name)) {
 				Collection<?> values = multi(value);
 				for (Object object : values) {
-					result.set(name, object.toString());
+					result.add(name, object.toString());
 				}
 			}
 		}
