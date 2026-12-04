@@ -16,6 +16,8 @@
 
 package org.springframework.cloud.function.web.function;
 
+import java.net.ConnectException;
+import java.net.Socket;
 import java.net.URI;
 import java.time.Duration;
 import java.util.HashMap;
@@ -32,9 +34,11 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.resttestclient.TestRestTemplate;
+import org.springframework.boot.test.util.TestPropertyValues;
 import org.springframework.cloud.function.context.FunctionRegistration;
 import org.springframework.cloud.function.context.FunctionalSpringApplication;
 import org.springframework.cloud.function.context.catalog.FunctionTypeUtils;
+import org.springframework.cloud.function.context.config.ContextFunctionCatalogInitializer;
 import org.springframework.context.ApplicationContextInitializer;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
@@ -46,9 +50,15 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.test.web.reactive.server.WebTestClient;
+import org.springframework.web.server.WebExceptionHandler;
+import org.springframework.web.server.adapter.HttpWebHandlerAdapter;
+import org.springframework.web.server.adapter.WebHttpHandlerBuilder;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.awaitility.Awaitility.await;
 
 /**
@@ -172,6 +182,48 @@ public class FunctionEndpointInitializerTests {
 		ResponseEntity<String> response = testRestTemplate
 				.getForEntity(new URI("http://localhost:" + port + "/supplier"), String.class);
 		assertThat(response.getBody()).isEqualTo("Jim Lahey");
+	}
+
+	@Test
+	public void testServerStopsWhenContextIsClosed() {
+		ConfigurableApplicationContext context = FunctionalSpringApplication.run(ApplicationConfiguration.class, "--server.port=0");
+		await().atMost(Duration.ofSeconds(5))
+			.until(() -> context.getEnvironment().getProperty("local.server.port") != null);
+		int port = Integer.parseInt(context.getEnvironment().getProperty("local.server.port"));
+
+		context.close();
+
+		await().atMost(Duration.ofSeconds(5)).untilAsserted(() ->
+			assertThatExceptionOfType(ConnectException.class).isThrownBy(() -> new Socket("localhost", port).close()));
+	}
+
+	@Test
+	public void testMissingWebExceptionHandler() {
+		try (GenericApplicationContext context = functionalContext("server.port=-1")) {
+			context.removeBeanDefinition(context.getBeanFactory().getBeanNamesForType(WebExceptionHandler.class)[0]);
+
+			context.refresh();
+
+			WebTestClient.bindToWebHandler(context.getBean(HttpWebHandlerAdapter.class)).build()
+				.post().uri("/foo").bodyValue("stressed").exchange().expectStatus().isNotFound();
+		}
+	}
+
+	@Test
+	public void testMissingHttpHandler() {
+		try (GenericApplicationContext context = functionalContext("server.port=0")) {
+			context.removeBeanDefinition(WebHttpHandlerBuilder.WEB_HANDLER_BEAN_NAME);
+
+			assertThatNoException().isThrownBy(context::refresh);
+		}
+	}
+
+	private GenericApplicationContext functionalContext(String... properties) {
+		GenericApplicationContext context = new GenericApplicationContext();
+		TestPropertyValues.of(properties).and("spring.functional.enabled=true").applyTo(context);
+		new ContextFunctionCatalogInitializer().initialize(context);
+		new FunctionEndpointInitializer().initialize(context);
+		return context;
 	}
 
 	private int startServerAndWaitForPort(Class<?> primaryAppConfig, boolean functional, String... args) throws InterruptedException {

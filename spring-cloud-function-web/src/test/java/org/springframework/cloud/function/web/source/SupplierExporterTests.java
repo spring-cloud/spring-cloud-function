@@ -17,10 +17,13 @@
 package org.springframework.cloud.function.web.source;
 
 import java.net.URI;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Hooks;
 
 import org.springframework.cloud.function.context.FunctionCatalog;
 import org.springframework.http.HttpHeaders;
@@ -74,9 +77,37 @@ public class SupplierExporterTests {
 		assertThat(called[0]).isTrue();
 	}
 
-	@SuppressWarnings("unchecked")
+	@Test
+	void supplierCompletingWhileSubscribingStopsExporter() {
+		List<Throwable> dropped = new CopyOnWriteArrayList<>();
+		Hooks.onErrorDropped(dropped::add);
+		try {
+			SupplierExporter exporter = exporter(Flux::empty);
+
+			exporter.start();
+
+			assertThat(exporter.isRunning()).isFalse();
+			assertThat(dropped).isEmpty();
+		}
+		finally {
+			Hooks.resetOnErrorDropped();
+		}
+	}
+
+	@Test
+	void stopBeforeStartIsNoOp() {
+		SupplierExporter exporter = exporterWithNeverEndingSupplier();
+
+		exporter.stop();
+
+		assertThat(exporter.isRunning()).isFalse();
+	}
+
 	private static SupplierExporter exporterWithNeverEndingSupplier() {
-		Supplier<Flux<Object>> supplier = Flux::never;
+		return exporter(Flux::never);
+	}
+
+	private static SupplierExporter exporter(Supplier<Flux<Object>> supplier) {
 		FunctionCatalog catalog = mock(FunctionCatalog.class);
 		when(catalog.lookup(eq("words"), any(String[].class))).thenReturn(supplier);
 
