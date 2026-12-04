@@ -166,7 +166,8 @@ public final class FunctionWebRequestProcessingHelper {
 		Object result = function.apply(inputMessage);
 		if (function.isConsumer()) {
 			if (result instanceof Publisher && !function.isComposed()) {
-				Mono.from((Publisher) result).subscribe();
+				Mono.from((Publisher) result).subscribe(null, ex -> logger.error("Consumer '"
+						+ function.getFunctionDefinition() + "' failed to process the request", (Throwable) ex));
 			}
 			return "DELETE".equals(wrapper.getMethod()) ?
 					Mono.empty() : Mono.just(ResponseEntity.accepted().headers(HeaderUtils.sanitize(headers, ignoredHeaders, requestOnlyHeaders)).build());
@@ -182,8 +183,7 @@ public final class FunctionWebRequestProcessingHelper {
 			}
 
 			if (pResult instanceof Flux flux) {
-				pResult = flux.onErrorContinue((e, v) -> logger.error("Failed to process a value of type "
-						+ (v == null ? null : v.getClass().getName()), (Throwable) e)).collectList();
+				pResult = flux.collectList();
 			}
 			pResult = Mono.from(pResult);
 		}

@@ -19,12 +19,17 @@ package org.springframework.cloud.function.web.util;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import reactor.core.publisher.Mono;
 
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.cloud.function.context.catalog.SimpleFunctionRegistry.FunctionInvocationWrapper;
 import org.springframework.cloud.function.web.FunctionHttpProperties;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.messaging.Message;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -133,6 +138,25 @@ public class FunctionWebRequestProcessingHelperTests {
 		assertThat(message.getHeaders()).containsEntry("x-custom", "custom")
 				.containsEntry("http_request_param", Map.of("a", "b"))
 				.doesNotContainKeys("Scf-Func-Name", "scf-sink-url", "lambda-runtime");
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void consumerFailureIsLogged(CapturedOutput output) {
+		FunctionInvocationWrapper function = mock(FunctionInvocationWrapper.class);
+		when(function.isConsumer()).thenReturn(true);
+		when(function.getFunctionDefinition()).thenReturn("failing");
+		when(function.apply(org.mockito.ArgumentMatchers.any()))
+				.thenReturn(Mono.error(new IllegalStateException("boom")));
+		FunctionWrapper wrapper = new FunctionWrapper(function, "POST");
+		wrapper.setHeaders(new HttpHeaders());
+
+		Object response = Mono.from(FunctionWebRequestProcessingHelper.processRequest(wrapper, "hello", false,
+				java.util.List.of(), java.util.List.of())).block();
+
+		assertThat(((ResponseEntity<?>) response).getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+		assertThat(output).contains("Consumer 'failing' failed to process the request")
+				.doesNotContain("onErrorDropped");
 	}
 
 	@Test
