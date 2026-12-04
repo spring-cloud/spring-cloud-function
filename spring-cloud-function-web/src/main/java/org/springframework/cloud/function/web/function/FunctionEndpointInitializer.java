@@ -46,6 +46,8 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.context.ApplicationContextInitializer;
 import org.springframework.context.ApplicationEvent;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.event.ApplicationContextEvent;
+import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.context.event.ContextRefreshedEvent;
 import org.springframework.context.event.SmartApplicationListener;
 import org.springframework.context.support.GenericApplicationContext;
@@ -63,6 +65,7 @@ import org.springframework.web.reactive.function.server.RouterFunctions;
 import org.springframework.web.reactive.function.server.ServerRequest;
 import org.springframework.web.reactive.function.server.ServerResponse;
 import org.springframework.web.reactive.function.server.ServerResponse.BodyBuilder;
+import org.springframework.web.reactive.handler.WebFluxResponseStatusExceptionHandler;
 import org.springframework.web.server.WebExceptionHandler;
 import org.springframework.web.server.adapter.HttpWebHandlerAdapter;
 import org.springframework.web.server.adapter.WebHttpHandlerBuilder;
@@ -115,8 +118,10 @@ public class FunctionEndpointInitializer implements ApplicationContextInitialize
 	}
 
 	private HttpWebHandlerAdapter httpHandler(GenericApplicationContext context) {
+		WebExceptionHandler exceptionHandler = context.getBeanProvider(WebExceptionHandler.class).stream().findFirst()
+				.orElseGet(WebFluxResponseStatusExceptionHandler::new);
 		return (HttpWebHandlerAdapter) RouterFunctions.toHttpHandler(context.getBean(RouterFunction.class),
-				HandlerStrategies.empty().exceptionHandler(context.getBeansOfType(WebExceptionHandler.class).values().iterator().next())
+				HandlerStrategies.empty().exceptionHandler(exceptionHandler)
 						.codecs(config -> config.registerDefaults(true)).build());
 	}
 
@@ -137,14 +142,23 @@ public class FunctionEndpointInitializer implements ApplicationContextInitialize
 
 		private final GenericApplicationContext context;
 
+		private volatile DisposableServer server;
+
+		private volatile boolean closed;
+
 		ServerListener(GenericApplicationContext context) {
 			this.context = context;
 		}
 
 		@Override
 		public void onApplicationEvent(ApplicationEvent event) {
-			ApplicationContext context = ((ContextRefreshedEvent) event).getApplicationContext();
+			ApplicationContext context = ((ApplicationContextEvent) event).getApplicationContext();
 			if (context != this.context) {
+				return;
+			}
+			if (event instanceof ContextClosedEvent) {
+				this.closed = true;
+				stopServer();
 				return;
 			}
 			if (!ClassUtils.isPresent("org.springframework.http.server.reactive.HttpHandler", null)) {
@@ -154,18 +168,36 @@ public class FunctionEndpointInitializer implements ApplicationContextInitialize
 			int port = Integer.parseInt(context.getEnvironment().resolvePlaceholders("${server.port:${PORT:8080}}"));
 			String address = context.getEnvironment().resolvePlaceholders("${server.address:0.0.0.0}");
 			if (port >= 0) {
-				HttpHandler handler = context.getBeansOfType(HttpHandler.class).values().iterator().next();
+				HttpHandler handler = context.getBeanProvider(HttpHandler.class).stream().findFirst().orElse(null);
+				if (handler == null) {
+					logger.info("No HttpHandler found so no server to start");
+					return;
+				}
 				ReactorHttpHandlerAdapter adapter = new ReactorHttpHandlerAdapter(handler);
 				HttpServer httpServer = HttpServer.create().host(address).port(port).handle(adapter);
 				Thread thread = new Thread(
 						() -> httpServer.bindUntilJavaShutdown(Duration.ofSeconds(60), (server) -> callback(server, context)),
 						"server-startup");
+				// keeps the JVM alive until the server is stopped
 				thread.setDaemon(false);
 				thread.start();
 			}
 		}
 
+		private void stopServer() {
+			DisposableServer server = this.server;
+			if (server != null) {
+				server.dispose();
+			}
+		}
+
 		private void callback(DisposableServer server, ApplicationContext context) {
+			this.server = server;
+			if (this.closed) {
+				// closed while the server was starting
+				stopServer();
+				return;
+			}
 			logger.info("HTTP server started on port: " + server.port());
 			if (context instanceof ConfigurableApplicationContext configurableContext) {
 				configurableContext.getEnvironment().getPropertySources().addFirst(
@@ -182,7 +214,8 @@ public class FunctionEndpointInitializer implements ApplicationContextInitialize
 
 		@Override
 		public boolean supportsEventType(Class<? extends ApplicationEvent> eventType) {
-			return eventType.isAssignableFrom(ContextRefreshedEvent.class);
+			return ContextRefreshedEvent.class.isAssignableFrom(eventType)
+					|| ContextClosedEvent.class.isAssignableFrom(eventType);
 		}
 
 	}

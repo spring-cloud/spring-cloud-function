@@ -106,13 +106,17 @@ public class SupplierExporter implements SmartLifecycle {
 			suppliersPresent = true;
 		}
 		if (suppliersPresent) {
-			this.subscription = streams
+			// the stream may complete (and call stop()) while subscribing
+			this.ok = true;
+			this.running = true;
+			Disposable subscription = streams
 					.retryWhen(Retry.backoff(5, Duration.ofSeconds(1)))
 					.doOnComplete(this::stop)
 					.subscribe();
-
-			this.ok = true;
-			this.running = true;
+			this.subscription = subscription;
+			if (!this.running) {
+				subscription.dispose();
+			}
 		}
 	}
 
@@ -124,7 +128,10 @@ public class SupplierExporter implements SmartLifecycle {
 	public void stop() {
 		logger.info("Stopping");
 		this.running = false;
-		this.subscription.dispose();
+		Disposable subscription = this.subscription;
+		if (subscription != null) {
+			subscription.dispose();
+		}
 	}
 
 	@Override
