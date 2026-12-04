@@ -166,8 +166,8 @@ public final class FunctionWebRequestProcessingHelper {
 		Object result = function.apply(inputMessage);
 		if (function.isConsumer()) {
 			if (result instanceof Publisher && !function.isComposed()) {
-				Mono.from((Publisher) result).subscribe(null,
-						ex -> logger.error("Consumer failed to process a value", (Throwable) ex));
+				Mono.from((Publisher) result).subscribe(null, ex -> logger.error("Consumer '"
+						+ function.getFunctionDefinition() + "' failed to process the request", (Throwable) ex));
 			}
 			return "DELETE".equals(wrapper.getMethod()) ?
 					Mono.empty() : Mono.just(ResponseEntity.accepted().headers(HeaderUtils.sanitize(headers, ignoredHeaders, requestOnlyHeaders)).build());

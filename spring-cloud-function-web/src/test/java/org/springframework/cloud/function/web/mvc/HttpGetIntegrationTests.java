@@ -107,12 +107,12 @@ public class HttpGetIntegrationTests {
 	}
 
 	@Test
-	@Disabled("Fix error handling")
 	public void errorJson() throws Exception {
-		assertThat(this.rest
+		ResponseEntity<String> result = this.rest
 				.exchange(RequestEntity.get(new URI("/bang"))
-						.accept(MediaType.APPLICATION_JSON).build(), String.class)
-				.getBody()).isEqualTo("[\"foo\"]");
+						.accept(MediaType.APPLICATION_JSON).build(), String.class);
+		assertThat(result.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+		assertThat(result.getBody()).doesNotContain("foo");
 	}
 
 	@Test
