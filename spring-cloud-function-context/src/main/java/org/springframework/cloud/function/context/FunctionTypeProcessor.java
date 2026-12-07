@@ -52,7 +52,7 @@ public class FunctionTypeProcessor implements BeanFactoryInitializationAotProces
 		for (int i = 0; i < names.length; i++) {
 			String beanName = names[i];
 			Class<?> beanClass = beanFactory.getType(beanName);
-			if (this.isFunction(beanClass)) {
+			if (beanClass != null && this.isFunction(beanClass)) {
 				Type functionType = FunctionTypeUtils.discoverFunctionTypeFromClass(beanClass);
 
 				if (!(functionType instanceof ParameterizedType)) {
