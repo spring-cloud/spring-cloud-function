@@ -20,16 +20,15 @@ import java.util.function.Function;
 
 import org.junit.jupiter.api.Test;
 
-import org.springframework.aot.generate.ClassNameGenerator;
-import org.springframework.aot.generate.DefaultGenerationContext;
-import org.springframework.aot.generate.InMemoryGeneratedFiles;
+import org.springframework.aot.generate.GenerationContext;
+import org.springframework.aot.hint.RuntimeHints;
 import org.springframework.beans.factory.FactoryBean;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.beans.factory.support.RootBeanDefinition;
-import org.springframework.javapoet.ClassName;
 
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
 
 class FunctionTypeProcessorTests {
 
@@ -39,17 +38,18 @@ class FunctionTypeProcessorTests {
 		beanFactory.registerBeanDefinition("unknownType", new RootBeanDefinition(UnknownTypeFactoryBean.class));
 		beanFactory.registerSingleton("unknownType", new UnknownTypeFactoryBean());
 		beanFactory.registerBeanDefinition("knownFunction", new RootBeanDefinition(KnownFunction.class));
-		assertNull(beanFactory.getType("unknownType"));
+		assertThat(beanFactory.getType("unknownType")).isNull();
 
 		var contribution = new FunctionTypeProcessor().processAheadOfTime(beanFactory);
-		var generationContext = new DefaultGenerationContext(
-				new ClassNameGenerator(ClassName.get(FunctionTypeProcessorTests.class)), new InMemoryGeneratedFiles());
+		RuntimeHints runtimeHints = new RuntimeHints();
+		GenerationContext generationContext = mock(GenerationContext.class);
+		given(generationContext.getRuntimeHints()).willReturn(runtimeHints);
 		contribution.applyTo(generationContext, null);
 
-		assertNotNull(generationContext.getRuntimeHints().reflection().getTypeHint(Payload.class));
+		assertThat(runtimeHints.reflection().getTypeHint(Payload.class)).isNotNull();
 	}
 
-	private static class UnknownTypeFactoryBean implements FactoryBean<Object> {
+	private static final class UnknownTypeFactoryBean implements FactoryBean<Object> {
 
 		@Override
 		public Object getObject() {
@@ -63,7 +63,7 @@ class FunctionTypeProcessorTests {
 
 	}
 
-	private static class KnownFunction implements Function<Payload, String> {
+	private static final class KnownFunction implements Function<Payload, String> {
 
 		@Override
 		public String apply(Payload payload) {
