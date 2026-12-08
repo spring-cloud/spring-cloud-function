@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 
 import org.springframework.aot.generate.GenerationContext;
 import org.springframework.aot.hint.RuntimeHints;
+import org.springframework.aot.hint.TypeReference;
 import org.springframework.beans.factory.FactoryBean;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.beans.factory.support.RootBeanDefinition;
@@ -47,6 +48,23 @@ class FunctionTypeProcessorTests {
 		contribution.applyTo(generationContext, null);
 
 		assertThat(runtimeHints.reflection().getTypeHint(Payload.class)).isNotNull();
+	}
+
+	@Test
+	void doesNotRegisterHintsForUnrelatedBootTypes() {
+		DefaultListableBeanFactory beanFactory = new DefaultListableBeanFactory();
+		beanFactory.registerBeanDefinition("knownFunction", new RootBeanDefinition(KnownFunction.class));
+
+		var contribution = new FunctionTypeProcessor().processAheadOfTime(beanFactory);
+		RuntimeHints runtimeHints = new RuntimeHints();
+		GenerationContext generationContext = mock(GenerationContext.class);
+		given(generationContext.getRuntimeHints()).willReturn(runtimeHints);
+		contribution.applyTo(generationContext, null);
+
+		// Spring Boot registers these itself when ServerProperties is bound
+		assertThat(runtimeHints.reflection().getTypeHint(TypeReference.of("org.springframework.boot.web.server.Ssl"))).isNull();
+		assertThat(runtimeHints.reflection()
+			.getTypeHint(TypeReference.of("org.springframework.boot.web.server.Ssl$ServerNameSslBundle"))).isNull();
 	}
 
 	private static final class UnknownTypeFactoryBean implements FactoryBean<Object> {
