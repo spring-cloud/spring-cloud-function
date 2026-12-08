@@ -103,10 +103,11 @@ public class HttpGetIntegrationTests {
 
 	@Test
 	public void errorJson() throws Exception {
-		assertThat(this.rest
+		ResponseEntity<String> result = this.rest
 				.exchange(RequestEntity.get(new URI("/bang"))
-						.accept(MediaType.APPLICATION_JSON).build(), String.class)
-				.getBody()).isEqualTo("[\"foo\"]");
+						.accept(MediaType.APPLICATION_JSON).build(), String.class);
+		// a failing element must not be hidden behind a 200 with a partial list
+		assertThat(result.getStatusCode().is5xxServerError()).isTrue();
 	}
 
 	@Test

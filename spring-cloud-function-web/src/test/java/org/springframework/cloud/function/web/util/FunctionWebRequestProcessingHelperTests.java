@@ -20,6 +20,8 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 
 import org.springframework.cloud.function.context.catalog.SimpleFunctionRegistry.FunctionInvocationWrapper;
 import org.springframework.cloud.function.web.FunctionHttpProperties;
@@ -133,6 +135,20 @@ public class FunctionWebRequestProcessingHelperTests {
 		assertThat(message.getHeaders()).containsEntry("x-custom", "custom")
 				.containsEntry("http_request_param", Map.of("a", "b"))
 				.doesNotContainKeys("Scf-Func-Name", "scf-sink-url", "lambda-runtime");
+	}
+
+	@Test
+	void failureOfFluxResultIsReportedToCallerInsteadOfPartialList() {
+		FunctionInvocationWrapper function = mock(FunctionInvocationWrapper.class);
+		when(function.apply(org.mockito.ArgumentMatchers.any()))
+				.thenReturn(Flux.just("a", "b").concatWith(Flux.error(new IllegalStateException("boom"))));
+		FunctionWrapper wrapper = new FunctionWrapper(function, "POST");
+		wrapper.setHeaders(new HttpHeaders());
+
+		assertThatExceptionOfType(IllegalStateException.class)
+				.isThrownBy(() -> Mono.from(FunctionWebRequestProcessingHelper.processRequest(wrapper, "hello", false,
+						java.util.List.of(), java.util.List.of())).block())
+				.withMessage("boom");
 	}
 
 	@Test
