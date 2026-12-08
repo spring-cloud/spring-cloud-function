@@ -101,13 +101,9 @@ public final class FunctionClassUtils {
 		}
 		for (URL url : list) {
 			try {
-				InputStream inputStream = null;
-				Manifest manifest = new Manifest(url.openStream());
 				LOGGER.info("Searching for start class in manifest: " + url);
-				if (LOGGER.isDebugEnabled()) {
-					manifest.write(System.out);
-				}
-				try {
+				try (InputStream inputStream = url.openStream()) {
+					Manifest manifest = new Manifest(inputStream);
 					String startClassName = manifest.getMainAttributes().getValue("Start-Class");
 					if (!StringUtils.hasText(startClassName)) {
 						startClassName = manifest.getMainAttributes().getValue("Main-Class");
@@ -126,11 +122,6 @@ public final class FunctionClassUtils {
 								startClass = ClassUtils.forName(className, classLoader);
 							}
 						}
-					}
-				}
-				finally {
-					if (inputStream != null) {
-						inputStream.close();
 					}
 				}
 			}
