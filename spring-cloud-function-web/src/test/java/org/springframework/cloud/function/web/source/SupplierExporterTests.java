@@ -17,16 +17,22 @@
 package org.springframework.cloud.function.web.source;
 
 import java.net.URI;
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Hooks;
+import reactor.core.publisher.Mono;
+import reactor.test.scheduler.VirtualTimeScheduler;
 
 import org.springframework.cloud.function.context.FunctionCatalog;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.reactive.function.client.ClientResponse;
 import org.springframework.web.reactive.function.client.WebClient;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -103,6 +109,57 @@ public class SupplierExporterTests {
 		assertThat(exporter.isRunning()).isFalse();
 	}
 
+	@Test
+	void exhaustedRetriesStopExporterAndReportNotOk() {
+		VirtualTimeScheduler scheduler = VirtualTimeScheduler.getOrSet();
+		List<Throwable> dropped = new CopyOnWriteArrayList<>();
+		Hooks.onErrorDropped(dropped::add);
+		try {
+			AtomicInteger subscriptions = new AtomicInteger();
+			SupplierExporter exporter = exporter(() -> Flux.<Object>error(new IllegalStateException("boom"))
+				.doOnSubscribe(s -> subscriptions.incrementAndGet()));
+
+			exporter.start();
+			scheduler.advanceTimeBy(Duration.ofMinutes(5));
+
+			assertThat(subscriptions.get()).isEqualTo(6);
+			assertThat(exporter.isOk()).isFalse();
+			assertThat(exporter.isRunning()).isFalse();
+			assertThat(dropped).isEmpty();
+		}
+		finally {
+			Hooks.resetOnErrorDropped();
+			VirtualTimeScheduler.reset();
+		}
+	}
+
+	@Test
+	void retryBudgetResetsAfterSuccessfulElement() {
+		VirtualTimeScheduler scheduler = VirtualTimeScheduler.getOrSet();
+		try {
+			AtomicInteger subscriptions = new AtomicInteger();
+			Flux<Object> flaky = Flux.defer(() -> {
+				if (subscriptions.incrementAndGet() > 10) {
+					return Flux.never();
+				}
+				return Flux.<Object>just("value").concatWith(Flux.error(new IllegalStateException("blip")));
+			});
+			SupplierExporter exporter = exporter(() -> flaky);
+
+			exporter.start();
+			scheduler.advanceTimeBy(Duration.ofMinutes(5));
+
+			assertThat(subscriptions.get()).isEqualTo(11);
+			assertThat(exporter.isOk()).isTrue();
+			assertThat(exporter.isRunning()).isTrue();
+
+			exporter.stop();
+		}
+		finally {
+			VirtualTimeScheduler.reset();
+		}
+	}
+
 	private static SupplierExporter exporterWithNeverEndingSupplier() {
 		return exporter(Flux::never);
 	}
@@ -127,7 +184,10 @@ public class SupplierExporterTests {
 			}
 		};
 		DestinationResolver resolver = (s, name, value) -> name;
-		return new SupplierExporter(requestBuilder, resolver, catalog, WebClient.create(), properties);
+		WebClient client = WebClient.builder()
+			.exchangeFunction(request -> Mono.just(ClientResponse.create(HttpStatus.OK).build()))
+			.build();
+		return new SupplierExporter(requestBuilder, resolver, catalog, client, properties);
 	}
 
 }
