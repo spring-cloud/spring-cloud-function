@@ -239,6 +239,18 @@ public class SimpleFunctionRegistry implements FunctionRegistry {
 		return this.functionRegistrations.size();
 	}
 
+	@Override
+	@Nullable
+	public FunctionRegistration<?> getRegistration(String functionName) {
+		if (!StringUtils.hasText(functionName) || functionName.contains("|") || functionName.contains(",")) {
+			return null;
+		}
+		return this.functionRegistrations.stream()
+				.filter(registration -> registration.getNames().contains(functionName))
+				.findFirst()
+				.orElse(null);
+	}
+
 	/*
 	 *
 	 */

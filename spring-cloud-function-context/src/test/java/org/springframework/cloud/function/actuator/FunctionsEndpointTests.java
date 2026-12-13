@@ -19,6 +19,7 @@ package org.springframework.cloud.function.actuator;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
 
@@ -26,14 +27,17 @@ import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.cloud.function.context.FunctionCatalog;
 import org.springframework.context.ApplicationContext;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Description;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  *
  * @author Oleg Zhurakousky
+ * @author Chetan Marisetty
  */
 
 public class FunctionsEndpointTests {
@@ -50,6 +54,30 @@ public class FunctionsEndpointTests {
 		assertThat(allFunctionsinCatalog.size()).isEqualTo(2);
 		assertThat(allFunctionsinCatalog.containsKey("functionRouter"));
 		assertThat(allFunctionsinCatalog.containsKey("reverse"));
+	}
+
+	@SuppressWarnings("unchecked")
+	@Test
+	public void descriptionAndInputSchemaAreExposed() {
+		try (ConfigurableApplicationContext context = new SpringApplicationBuilder(DescribedConfiguration.class)
+				.run("--spring.main.lazy-initialization=true")) {
+			FunctionsEndpoint endpoint = new FunctionsEndpoint(context.getBean(FunctionCatalog.class));
+			Map<String, Map<String, Object>> allFunctions = endpoint.listAll();
+
+			Map<String, Object> uppercase = allFunctions.get("uppercase");
+			assertThat(uppercase).containsEntry("description", "Converts the text to upper case");
+			Map<String, Object> schema = (Map<String, Object>) uppercase.get("input-schema");
+			assertThat(schema).containsEntry("type", "string");
+			assertThat(schema).containsEntry("$schema", "https://json-schema.org/draft/2020-12/schema");
+
+			Map<String, Object> reverse = allFunctions.get("reverse");
+			assertThat(reverse).doesNotContainKey("description");
+			assertThat(reverse).containsKey("input-schema");
+
+			Map<String, Object> words = allFunctions.get("words");
+			assertThat(words).containsEntry("description", "Supplies words");
+			assertThat(words).doesNotContainKey("input-schema");
+		}
 	}
 
 	@EnableAutoConfiguration
@@ -70,5 +98,28 @@ public class FunctionsEndpointTests {
 		public Function<String, String> reverse() {
 			return v -> new StringBuilder(v).reverse().toString();
 		}
+	}
+
+	@EnableAutoConfiguration
+	@Configuration
+	public static class DescribedConfiguration {
+
+		@Bean
+		@Description("Converts the text to upper case")
+		public Function<String, String> uppercase() {
+			return v -> v.toUpperCase(Locale.ROOT);
+		}
+
+		@Bean
+		public Function<String, String> reverse() {
+			return v -> new StringBuilder(v).reverse().toString();
+		}
+
+		@Bean
+		@Description("Supplies words")
+		public Supplier<String> words() {
+			return () -> "hello";
+		}
+
 	}
 }

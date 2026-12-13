@@ -22,21 +22,29 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+
 import org.springframework.boot.actuate.endpoint.annotation.Endpoint;
 import org.springframework.boot.actuate.endpoint.annotation.ReadOperation;
 import org.springframework.cloud.function.context.FunctionCatalog;
+import org.springframework.cloud.function.context.FunctionRegistration;
 import org.springframework.cloud.function.context.catalog.FunctionTypeUtils;
 import org.springframework.cloud.function.context.catalog.SimpleFunctionRegistry.FunctionInvocationWrapper;
+import org.springframework.util.StringUtils;
 
 /**
  *
  * Actuator endpoint to access {@link FunctionCatalog}.
  *
  * @author Oleg Zhurakousky
+ * @author Chetan Marisetty
  * @since 3.2
  */
 @Endpoint(id = "functions")
 public class FunctionsEndpoint {
+
+	private static final ObjectMapper SCHEMA_READER = new ObjectMapper();
 
 	private final FunctionCatalog functionCatalog;
 
@@ -65,6 +73,7 @@ public class FunctionsEndpoint {
 					functionMap.put("type", "SUPPLIER");
 					functionMap.put("output-type", this.toSimplePolyOut(function));
 				}
+				this.addMetadata(name, function, functionMap);
 				allFunctions.put(name, functionMap);
 			}
 		}
@@ -72,6 +81,30 @@ public class FunctionsEndpoint {
 		return allFunctions;
 	}
 
+	private void addMetadata(String name, FunctionInvocationWrapper function, Map<String, Object> functionMap) {
+		FunctionRegistration<?> registration = this.functionCatalog.getRegistration(name);
+		if (registration == null) {
+			return;
+		}
+		if (StringUtils.hasText(registration.getDescription())) {
+			functionMap.put("description", registration.getDescription());
+		}
+		if (!function.isSupplier()) {
+			String inputSchema = registration.getInputSchema();
+			if (inputSchema != null) {
+				functionMap.put("input-schema", this.toJsonObject(inputSchema));
+			}
+		}
+	}
+
+	private Object toJsonObject(String json) {
+		try {
+			return SCHEMA_READER.readValue(json, Map.class);
+		}
+		catch (JacksonException ex) {
+			return json;
+		}
+	}
 
 	private String toSimplePolyOut(FunctionInvocationWrapper function) {
 		return FunctionTypeUtils.getRawType(function.getItemType(function.getOutputType())).getSimpleName().toLowerCase(Locale.ROOT);

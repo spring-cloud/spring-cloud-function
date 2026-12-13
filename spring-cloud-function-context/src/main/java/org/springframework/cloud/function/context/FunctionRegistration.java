@@ -30,9 +30,11 @@ import java.util.function.Supplier;
 import reactor.core.publisher.Flux;
 
 import org.springframework.beans.factory.BeanNameAware;
+import org.springframework.cloud.function.context.catalog.FunctionInputSchemaGenerator;
 import org.springframework.cloud.function.context.catalog.FunctionTypeUtils;
 import org.springframework.cloud.function.context.config.KotlinLambdaToFunctionAutoConfiguration;
 import org.springframework.core.KotlinDetector;
+import org.springframework.lang.Nullable;
 import org.springframework.util.Assert;
 import org.springframework.util.CollectionUtils;
 
@@ -41,6 +43,7 @@ import org.springframework.util.CollectionUtils;
  * @author Dave Syer
  * @author Oleg Zhurakousky
  * @author Soby Chacko
+ * @author Chetan Marisetty
  */
 public class FunctionRegistration<T> implements BeanNameAware {
 
@@ -70,6 +73,14 @@ public class FunctionRegistration<T> implements BeanNameAware {
 	 * not creating an output binding when the wrapped type is a BiConsumer.
 	 */
 	private Object userFunction;
+
+	private String description;
+
+	private String inputSchema;
+
+	private volatile String derivedInputSchema;
+
+	private volatile boolean inputSchemaDerived;
 
 	/**
 	 * Creates instance of FunctionRegistration.
@@ -118,6 +129,8 @@ public class FunctionRegistration<T> implements BeanNameAware {
 
 	public FunctionRegistration<T> type(Type type) {
 		this.type = type;
+		this.derivedInputSchema = null;
+		this.inputSchemaDerived = false;
 		if (KotlinDetector.isKotlinPresent() && this.target instanceof KotlinLambdaToFunctionAutoConfiguration.KotlinFunctionWrapper) {
 			return this;
 		}
@@ -172,6 +185,64 @@ public class FunctionRegistration<T> implements BeanNameAware {
 
 	public FunctionRegistration<T> names(String... names) {
 		return this.names(Arrays.asList(names));
+	}
+
+	/**
+	 * Set a human-readable description of this function (e.g., for documentation or for
+	 * exposing the function as a tool). When the function is discovered from a bean, the
+	 * value of Spring's {@code @Description} annotation is used unless a description was
+	 * set explicitly.
+	 * @param description the description, may be null
+	 * @return this registration
+	 * @since 5.1.1
+	 */
+	public FunctionRegistration<T> description(@Nullable String description) {
+		this.description = description;
+		return this;
+	}
+
+	/**
+	 * Return the description of this function.
+	 * @return the description or null if none was provided
+	 * @since 5.1.1
+	 */
+	@Nullable
+	public String getDescription() {
+		return this.description;
+	}
+
+	/**
+	 * Set the JSON Schema describing the input of this function. An explicitly set schema
+	 * takes precedence over the schema derived from the function type.
+	 * @param inputSchema the JSON Schema as a string, may be null
+	 * @return this registration
+	 * @since 5.1.1
+	 */
+	public FunctionRegistration<T> inputSchema(@Nullable String inputSchema) {
+		this.inputSchema = inputSchema;
+		return this;
+	}
+
+	/**
+	 * Return the JSON Schema describing the input of this function. If none was set
+	 * explicitly, the schema is derived lazily from the function type on first access
+	 * and cached.
+	 * @return the input schema or null if it is unknown (e.g., for a Supplier)
+	 * @since 5.1.1
+	 */
+	@Nullable
+	public String getInputSchema() {
+		if (this.inputSchema != null) {
+			return this.inputSchema;
+		}
+		if (this.type == null) {
+			return null;
+		}
+		if (!this.inputSchemaDerived) {
+			this.derivedInputSchema = FunctionInputSchemaGenerator.generateInputSchema(this.type);
+			this.inputSchemaDerived = true;
+		}
+		return this.derivedInputSchema;
 	}
 
 	/**
