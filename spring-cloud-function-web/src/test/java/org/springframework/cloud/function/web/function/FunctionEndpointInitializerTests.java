@@ -110,6 +110,23 @@ public class FunctionEndpointInitializerTests {
 	}
 
 	@Test
+	public void testExposedDefinitionsAreEnforced() throws Exception {
+		int port = startServerAndWaitForPort(ApplicationConfiguration.class,
+				"--spring.cloud.function.exposed-definitions=uppercase");
+		TestRestTemplate testRestTemplate = new TestRestTemplate();
+		ResponseEntity<String> response = testRestTemplate
+				.postForEntity(new URI("http://localhost:" + port + "/uppercase"), "stressed", String.class);
+		assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+		assertThat(response.getBody()).isEqualTo("STRESSED");
+		response = testRestTemplate.getForEntity(new URI("http://localhost:" + port + "/uppercase/stressed"), String.class);
+		assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+		response = testRestTemplate.postForEntity(new URI("http://localhost:" + port + "/reverse"), "stressed", String.class);
+		assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+		response = testRestTemplate.getForEntity(new URI("http://localhost:" + port + "/reverse/stressed"), String.class);
+		assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+	}
+
+	@Test
 	public void testPrefixIsEnforced() throws Exception {
 		int port = startServerAndWaitForPort(ApplicationConfiguration.class, "--spring.cloud.function.web.path=/api");
 		TestRestTemplate testRestTemplate = new TestRestTemplate();

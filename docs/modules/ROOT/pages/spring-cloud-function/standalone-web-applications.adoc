@@ -52,9 +52,10 @@ With `spring-cloud-function-web` (MVC or WebFlux), the first path segment after 
 By default, anything the catalog can resolve by that name is invocable over HTTP using the supported methods described above.
 This includes beans that do not implement `Function`, `Supplier`, or `Consumer` but are discovered as POJO functions during catalog lookup.
 Do not assume that only beans explicitly declared with these functional interfaces are reachable.
+To make HTTP exposure opt-in, list the functions that may be reached in `spring.cloud.function.exposed-definitions` (see <<function-exposure-list>>).
 
 Use `spring.cloud.function.definition` to select the function or function composition the application intends to use as its default.
-As explained in <<function-filtering-rules>>, this property is not an HTTP allowlist: other functions remain reachable by name.
+As explained in <<function-filtering-rules>>, this property is not an HTTP allowlist: other functions remain reachable by name unless `spring.cloud.function.exposed-definitions` is set.
 Use `spring.cloud.function.ineligible-definitions` to exclude bean names from catalog lookup, including beans that could otherwise be discovered as POJO functions.
 
 For example, in `application.properties`:
@@ -134,6 +135,26 @@ spring.cloud.function.http.POST=foo|bar;baz
 
 This only allows the function composition `foo|bar` and the function `baz` to be invoked with `POST` (e.g., `localhost:8080/foo,bar`).
 Methods for which no property is provided are not restricted.
+
+[[function-exposure-list]]
+== Function Exposure List
+
+By default every function the catalog can resolve is reachable over HTTP.
+To make exposure explicit, list the functions (or compositions) that may be reached:
+
+----
+spring.cloud.function.exposed-definitions=uppercase,reverse|uppercase
+----
+
+When the property is set, any function that is not listed is treated as not found (`404`), regardless of the HTTP method.
+Entries are matched by whole name or composition, `foo,bar` and `foo|bar` being the same composition; there is no wildcard support.
+Functions that are not listed are not reachable through the `spring.cloud.function.definition` default mapping either.
+The `spring.cloud.function.http.<method-name>` properties still apply on top of the list to narrow a listed function down to specific methods.
+When the property is not set (the default), nothing is restricted.
+
+NOTE: This is an experimental, opt-in setting.
+Like the other filters it does not replace authentication or authorization (see <<securing-function-endpoints>>), and it applies to the HTTP support only.
+If a router function (`functionRouter`) is listed it can still route to any function through routing headers.
 
 == Http Headers propagation
 

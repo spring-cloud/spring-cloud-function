@@ -30,6 +30,7 @@ import org.springframework.context.ApplicationContextAware;
 import org.springframework.context.EnvironmentAware;
 import org.springframework.core.env.Environment;
 import org.springframework.util.CollectionUtils;
+import org.springframework.util.StringUtils;
 
 /**
  *
@@ -81,6 +82,13 @@ public class FunctionProperties implements EnvironmentAware, ApplicationContextA
 	 * List of functions that are not eligible to be registered in Function Catalog.
 	 */
 	private final List<String> ineligibleDefinitions;
+
+	/**
+	 * Function definitions (names, or compositions such as 'foo|bar') that may be reached by external callers,
+	 * for example over HTTP. When empty (the default) every eligible function may be reached; when set, any
+	 * function that is not listed is treated as not found.
+	 */
+	private List<String> exposedDefinitions = Collections.emptyList();
 
 	/**
 	 * Whether a single eligible function can be looked up when the requested name is absent.
@@ -206,6 +214,34 @@ public class FunctionProperties implements EnvironmentAware, ApplicationContextA
 
 	public void setIneligibleDefinitions(List<String> definitions) {
 		this.ineligibleDefinitions.addAll(definitions);
+	}
+
+	public List<String> getExposedDefinitions() {
+		return this.exposedDefinitions;
+	}
+
+	public void setExposedDefinitions(List<String> definitions) {
+		List<String> normalized = new ArrayList<>();
+		if (definitions != null) {
+			for (String definition : definitions) {
+				if (StringUtils.hasText(definition)) {
+					normalized.add(definition.replace(',', '|').replaceAll("\\s*\\|\\s*", "|").trim());
+				}
+			}
+		}
+		this.exposedDefinitions = Collections.unmodifiableList(normalized);
+	}
+
+	/**
+	 * Whether the function with the given (normalized) definition may be reached by external callers.
+	 * @param functionDefinition the function name or composition, e.g. 'uppercase' or 'foo|bar'
+	 * @return true if no exposure list is configured or if the definition is listed
+	 */
+	public boolean isExposed(String functionDefinition) {
+		if (this.exposedDefinitions.isEmpty()) {
+			return true;
+		}
+		return functionDefinition != null && this.exposedDefinitions.contains(functionDefinition.trim());
 	}
 
 	public boolean isSingleFunctionFallbackEnabled() {
