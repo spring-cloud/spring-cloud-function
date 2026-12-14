@@ -29,6 +29,7 @@ import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRe
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.cloud.function.web.RestApplication;
+import org.springframework.cloud.function.web.util.HeaderUtils;
 import org.springframework.context.annotation.Bean;
 import org.springframework.http.MediaType;
 import org.springframework.http.RequestEntity;
@@ -79,9 +80,25 @@ public class HeadersToMessageTests {
 		assertThat(postForEntity.getHeaders().get("foo").get(0)).isEqualTo("bar");
 	}
 
+	@Test
+	public void testRepeatedHeadersAndParamsKeepAllValues() throws Exception {
+		ResponseEntity<String> response = this.rest
+				.exchange(RequestEntity.post(new URI("/functions/repeated?a=1&a=2&b=3"))
+						.contentType(MediaType.TEXT_PLAIN)
+						.header("x-foo", "1", "2")
+						.body("hello"), String.class);
+		assertThat(response.getBody()).isEqualTo("[1, 2]|{a=[1, 2], b=3}");
+	}
+
 	@EnableAutoConfiguration
 	@org.springframework.boot.test.context.TestConfiguration
 	protected static class TestConfiguration {
+
+		@Bean
+		public Function<Message<String>, String> repeated() {
+			return request -> request.getHeaders().get("x-foo") + "|"
+					+ request.getHeaders().get(HeaderUtils.HTTP_REQUEST_PARAM);
+		}
 
 		@Bean({ "string" })
 		public Function<Message<String>, Message<String>> functiono() {

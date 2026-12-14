@@ -17,6 +17,7 @@
 package org.springframework.cloud.function.web.util;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -133,6 +134,18 @@ public final class FunctionWebRequestProcessingHelper {
 				+ "specified in 'spring.cloud.function.http." + httpMethod + "' property.";
 	}
 
+	/**
+	 * Single values are kept as a String, repeated values are kept as a List so none of them is lost.
+	 */
+	private static void putValues(Map<String, Object> target, String name, List<String> values) {
+		if (values.size() == 1) {
+			target.put(name, values.get(0));
+		}
+		else if (!values.isEmpty()) {
+			target.put(name, new ArrayList<>(values));
+		}
+	}
+
 	@SuppressWarnings({ "rawtypes", "unchecked" })
 	public static Publisher<?> processRequest(FunctionWrapper wrapper, Object argument, boolean eventStream, List<String> ignoredHeaders, List<String> requestOnlyHeaders) {
 		if (argument == null) {
@@ -150,12 +163,15 @@ public final class FunctionWebRequestProcessingHelper {
 
 
 		MessageBuilder builder = MessageBuilder.withPayload(argument);
-		Map<String, Object> clientHeaders = new LinkedHashMap<>(headers.toSingleValueMap());
+		Map<String, Object> clientHeaders = new LinkedHashMap<>();
+		headers.forEach((name, values) -> putValues(clientHeaders, name, values));
 		// framework headers must not be supplied (or overwritten) by the client
 		clientHeaders.keySet().removeIf(HeaderUtils::isReservedHeader);
 		builder = builder.copyHeaders(clientHeaders);
 		if (!CollectionUtils.isEmpty(wrapper.getParams())) {
-			builder = builder.setHeader(HeaderUtils.HTTP_REQUEST_PARAM, wrapper.getParams().toSingleValueMap());
+			Map<String, Object> params = new LinkedHashMap<>();
+			wrapper.getParams().forEach((name, values) -> putValues(params, name, values));
+			builder = builder.setHeader(HeaderUtils.HTTP_REQUEST_PARAM, params);
 		}
 		inputMessage = builder.build();
 
