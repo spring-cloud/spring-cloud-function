@@ -16,6 +16,7 @@
 
 package org.springframework.cloud.function.web.util;
 
+import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
@@ -31,6 +32,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.messaging.Message;
+import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.web.server.ResponseStatusException;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -138,6 +140,51 @@ public class FunctionWebRequestProcessingHelperTests {
 		assertThat(message.getHeaders()).containsEntry("x-custom", "custom")
 				.containsEntry("http_request_param", Map.of("a", "b"))
 				.doesNotContainKeys("Scf-Func-Name", "scf-sink-url", "lambda-runtime");
+	}
+
+	@Test
+	void repeatedRequestHeadersKeepAllValues() {
+		HttpHeaders headers = new HttpHeaders();
+		headers.add("x-foo", "1");
+		headers.add("x-foo", "2");
+		headers.add("x-single", "only");
+
+		Message<?> message = inputMessageFor(headers, new LinkedMultiValueMap<>());
+
+		assertThat(message.getHeaders()).containsEntry("x-foo", List.of("1", "2"))
+				.containsEntry("x-single", "only");
+	}
+
+	@Test
+	void repeatedRequestParamsKeepAllValues() {
+		LinkedMultiValueMap<String, String> params = new LinkedMultiValueMap<>();
+		params.add("a", "1");
+		params.add("a", "2");
+		params.add("b", "3");
+
+		Message<?> message = inputMessageFor(new HttpHeaders(), params);
+
+		assertThat(message.getHeaders()).containsEntry("http_request_param",
+				Map.of("a", List.of("1", "2"), "b", "3"));
+	}
+
+	private static Message<?> inputMessageFor(HttpHeaders headers, LinkedMultiValueMap<String, String> params) {
+		FunctionInvocationWrapper function = mock(FunctionInvocationWrapper.class);
+		when(function.apply(org.mockito.ArgumentMatchers.any())).thenReturn("result");
+		FunctionWrapper wrapper = new FunctionWrapper(function, "GET");
+		wrapper.setHeaders(headers);
+		wrapper.getParams().addAll(params);
+
+		try {
+			FunctionWebRequestProcessingHelper.processRequest(wrapper, "", false, List.of(), List.of());
+		}
+		catch (RuntimeException ex) {
+			// only the input message handed to the function matters here
+		}
+
+		ArgumentCaptor<Object> input = ArgumentCaptor.forClass(Object.class);
+		verify(function).apply(input.capture());
+		return (Message<?>) input.getValue();
 	}
 
 	@Test

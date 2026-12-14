@@ -79,6 +79,7 @@ For example, `http://localhost:8080/uppercase/foo` will result in calling `upper
 While this is the recommended approach and the one that fits most use cases cases, there are times when you have to deal with HTTP request parameters (e.g., `http://localhost:8080/uppercase/foo?name=Bill`).
 The framework will treat HTTP request parameters similar to the HTTP headers by storing them in the `Message` headers under the header key `http_request_param`
 with its value being a `Map` of request parameters, so in order to access them your function input signature should accept `Message` type (e.g., `Function<Message<String>, String>`). For convenience we provide `HeaderUtils.HTTP_REQUEST_PARAM` constant.
+A parameter given once is stored as a `String`, while a repeated parameter (e.g., `?name=Bill&name=Ann`) is stored as a `List` of all its values. Repeated HTTP headers are handled the same way.
 
 [[function-mapping-rules]]
 == Function Mapping rules
