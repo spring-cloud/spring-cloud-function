@@ -1,6 +1,6 @@
 buildscript {
 	ext {
-		springBootVersion = '4.0.12-SNAPSHOT'
+		springBootVersion = '4.1.5-SNAPSHOT'
 	}
 	repositories {
 		mavenCentral()
