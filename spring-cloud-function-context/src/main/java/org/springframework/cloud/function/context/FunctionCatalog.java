@@ -21,6 +21,8 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
+import org.springframework.lang.Nullable;
+
 
 /**
  * @author Dave Syer
@@ -87,6 +89,20 @@ public interface FunctionCatalog {
 	<T> T lookup(Class<?> type, String functionDefinition, String... expectedOutputMimeTypes);
 
 	Set<String> getNames(Class<?> type);
+
+	/**
+	 * Return the {@link FunctionRegistration} of a single function, giving access to its
+	 * metadata such as names, type, description and input schema without having to go
+	 * through the invocation wrapper.
+	 * @param functionName the name of a single function (not a composition such as 'foo|bar')
+	 * @return the registration, or null if the function is unknown, the name denotes a
+	 * composition or this catalog does not support the operation
+	 * @since 5.1.1
+	 */
+	@Nullable
+	default FunctionRegistration<?> getRegistration(String functionName) {
+		return null;
+	}
 
 	/**
 	 * Return the count of functions registered in this catalog.
