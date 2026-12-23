@@ -153,10 +153,16 @@ public class JsonMessageConverter extends AbstractMessageConverter {
 						&& String.class.isAssignableFrom(targetClass)) {
 					return new String((byte[]) message.getPayload(), StandardCharsets.UTF_8);
 				}
-				else if (logger.isDebugEnabled()) {
-					// the payload itself is not logged since it may hold sensitive data and be arbitrarily large
-					logger.debug("Failed to convert a payload of type " + message.getPayload().getClass().getName()
-							+ " to: " + (targetClass != null ? targetClass : convertToType), e);
+				// the payload itself is not logged since it may hold sensitive data and be arbitrarily large
+				String failure = "Failed to convert a payload of type " + message.getPayload().getClass().getName()
+						+ " to: " + (targetClass != null ? targetClass : convertToType);
+				CollectionLimitExceeded limitExceeded = findCollectionLimitExceeded(e);
+				if (limitExceeded != null) {
+					// valid JSON that is rejected by configuration, which the caller can not tell from the null result
+					logger.warn(failure + ". " + limitExceeded.getOriginalMessage());
+				}
+				if (logger.isDebugEnabled()) {
+					logger.debug(failure, e);
 				}
 			}
 		}
@@ -171,6 +177,15 @@ public class JsonMessageConverter extends AbstractMessageConverter {
 			return payload;
 		}
 		return jsonMapper.toJson(payload);
+	}
+
+	private static @Nullable CollectionLimitExceeded findCollectionLimitExceeded(Throwable failure) {
+		for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+			if (cause instanceof CollectionLimitExceeded limitExceeded) {
+				return limitExceeded;
+			}
+		}
+		return null;
 	}
 
 	private Class<?> loadClass(String className) throws ClassNotFoundException {
@@ -201,6 +216,20 @@ public class JsonMessageConverter extends AbstractMessageConverter {
 			return (Type) conversionHint;
 		}
 		return targetClass;
+	}
+
+	/**
+	 * Implemented by the exception that reports a JSON array with more elements than allowed.
+	 * Does not refer to Jackson, since this converter is also used without it.
+	 */
+	interface CollectionLimitExceeded {
+
+		/**
+		 * Return the message without the reference chain, which may hold keys of the payload.
+		 * @return the message
+		 */
+		String getOriginalMessage();
+
 	}
 
 }
