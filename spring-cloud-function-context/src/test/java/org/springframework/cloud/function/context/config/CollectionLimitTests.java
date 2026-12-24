@@ -16,6 +16,8 @@
 
 package org.springframework.cloud.function.context.config;
 
+import java.lang.reflect.Type;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.Collection;
 import java.util.LinkedHashSet;
@@ -28,8 +30,13 @@ import java.util.TreeSet;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.JsonParser;
 import tools.jackson.databind.DeserializationContext;
@@ -41,6 +48,9 @@ import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.cloud.function.json.JsonMapper;
 import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.messaging.Message;
+import org.springframework.messaging.MessageHeaders;
+import org.springframework.messaging.support.MessageBuilder;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -140,6 +150,58 @@ public class CollectionLimitTests {
 			assertThat(mapper.<Object>fromJson(array(2500), new ParameterizedTypeReference<List<String>>() { }.getType()))
 				.asInstanceOf(InstanceOfAssertFactories.collection(String.class)).hasSize(2500);
 		});
+	}
+
+	@Test
+	public void exceededLimitIsReportedAsWarningWhenMessageIsConverted() {
+		this.runner.withPropertyValues("spring.cloud.function.json.max-collection-size=3").run(context -> {
+			JsonMessageConverter converter = new JsonMessageConverter(context.getBean(JsonMapper.class));
+			assertThat(warnings(() -> assertThat(converter.fromMessage(json("{\"list\":" + array(4) + "}"),
+					Holder.class)).isNull())).singleElement(InstanceOfAssertFactories.STRING)
+				.contains(Holder.class.getName(), "limit of 3", "spring.cloud.function.json.max-collection-size");
+			assertThat(warnings(() -> assertThat(converter.fromMessage(json("{\"list\":" + array(3) + "}"),
+					Holder.class)).isInstanceOf(Holder.class))).isEmpty();
+		});
+	}
+
+	@Test
+	public void warningDoesNotContainKeysOfThePayload() {
+		this.runner.withPropertyValues("spring.cloud.function.json.max-collection-size=3").run(context -> {
+			JsonMessageConverter converter = new JsonMessageConverter(context.getBean(JsonMapper.class));
+			Type type = new ParameterizedTypeReference<Map<String, List<String>>>() { }.getType();
+			assertThat(warnings(() -> assertThat(converter.fromMessage(json("{\"s3cr3t\":" + array(4) + "}"),
+					Map.class, type)).isNull())).singleElement(InstanceOfAssertFactories.STRING)
+				.contains("limit of 3").doesNotContain("s3cr3t");
+		});
+	}
+
+	@Test
+	public void otherConversionFailuresAreNotReportedAsWarning() {
+		this.runner.run(context -> {
+			JsonMessageConverter converter = new JsonMessageConverter(context.getBean(JsonMapper.class));
+			assertThat(warnings(() -> assertThat(converter.fromMessage(json("not json"), Holder.class)).isNull()))
+				.isEmpty();
+		});
+	}
+
+	private static Message<byte[]> json(String body) {
+		return MessageBuilder.withPayload(body.getBytes(StandardCharsets.UTF_8))
+			.setHeader(MessageHeaders.CONTENT_TYPE, "application/json").build();
+	}
+
+	private static List<String> warnings(Runnable action) {
+		Logger logger = (Logger) LoggerFactory.getLogger(JsonMessageConverter.class);
+		ListAppender<ILoggingEvent> appender = new ListAppender<>();
+		appender.start();
+		logger.addAppender(appender);
+		try {
+			action.run();
+		}
+		finally {
+			logger.detachAppender(appender);
+		}
+		return appender.list.stream().filter(event -> event.getLevel() == Level.WARN)
+			.map(ILoggingEvent::getFormattedMessage).toList();
 	}
 
 	@Test
