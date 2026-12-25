@@ -106,18 +106,25 @@ public class SupplierExporter implements SmartLifecycle {
 			suppliersPresent = true;
 		}
 		if (suppliersPresent) {
-			// the stream may complete (and call stop()) while subscribing
+			// the stream may complete or fail (and call stop()) while subscribing
 			this.ok = true;
 			this.running = true;
+			// transientErrors(true) resets the retry budget after each successful
+			// element, so only consecutive failures can exhaust it
 			Disposable subscription = streams
-					.retryWhen(Retry.backoff(5, Duration.ofSeconds(1)))
-					.doOnComplete(this::stop)
-					.subscribe();
+					.retryWhen(Retry.backoff(5, Duration.ofSeconds(1)).transientErrors(true))
+					.subscribe(null, this::failed, this::stop);
 			this.subscription = subscription;
 			if (!this.running) {
 				subscription.dispose();
 			}
 		}
+	}
+
+	private void failed(Throwable error) {
+		logger.error("Stopping after the export failed and retries were exhausted", error);
+		this.ok = false;
+		stop();
 	}
 
 	public boolean isOk() {
