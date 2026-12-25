@@ -151,6 +151,30 @@ Set<String> names = functionCatalog.getNames(null); will list the names of all t
 . . .
 ----
 
+You can also get the `FunctionRegistration` of a single function to read its metadata, such as its description and the
+JSON Schema of its input:
+
+[source,java]
+----
+FunctionRegistration<?> registration = functionCatalog.getRegistration("uppercase");
+String description = registration.getDescription();
+String inputSchema = registration.getInputSchema(); // JSON Schema (draft 2020-12) as a String
+----
+
+The description is taken from Spring's `@Description` annotation on the `@Bean` method (or bean class), or can be set
+explicitly with `FunctionRegistration#description(String)`. Unless set explicitly with
+`FunctionRegistration#inputSchema(String)`, the input schema is derived lazily from the function's input type
+(`Message`, `Flux` and `Mono` wrappers are unwrapped). Suppliers and functions whose input type is `Object` have no schema.
+
+[source,java]
+----
+@Bean
+@Description("Converts the text to upper case")
+public Function<String, String> uppercase() {
+	return value -> value.toUpperCase();
+}
+----
+
 [[actuator]]
 === Actuator
 Since actuator and web are optional, you must first add one of the web dependencies as well as add the actuator dependency manually.
@@ -198,7 +222,9 @@ Your output should look something like this:
 [source,text]
 ----
 {"charCounter":
-	{"type":"FUNCTION","input-type":"string","output-type":"integer"},
+	{"type":"FUNCTION","input-type":"string","output-type":"integer",
+	 "description":"Counts the characters of the text",
+	 "input-schema":{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"string"}},
  "logger":
  	{"type":"CONSUMER","input-type":"string"},
  "functionRouter":
@@ -206,6 +232,8 @@ Your output should look something like this:
  "words":
  	{"type":"SUPPLIER","output-type":"string"}. . .
 ----
+
+`description` and `input-schema` are only shown when available (see <<programmatic-way>>).
 
 [[testing-functional-applications]]
 == Testing Functional Applications

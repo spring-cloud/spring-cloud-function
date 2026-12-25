@@ -52,6 +52,7 @@ import org.springframework.cloud.function.utils.KotlinUtils;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.ApplicationContextAware;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.annotation.Description;
 import org.springframework.core.ResolvableType;
 import org.springframework.core.convert.ConversionService;
 import org.springframework.lang.Nullable;
@@ -67,6 +68,7 @@ import org.springframework.util.StringUtils;
  * @author Oleg Zhurakousky
  * @author Soby Chacko
  * @author Roman Akentev
+ * @author Chetan Marisetty
  */
 public class BeanFactoryAwareFunctionRegistry extends SimpleFunctionRegistry implements ApplicationContextAware {
 
@@ -132,6 +134,22 @@ public class BeanFactoryAwareFunctionRegistry extends SimpleFunctionRegistry imp
 		// Filter before default-function selection, not just during registration.
 		registeredNames.removeIf(name -> !isFunctionDefinitionEligible(name));
 		return registeredNames;
+	}
+
+	/*
+	 * Bean-defined functions are only registered on first lookup, so discover the function
+	 * on demand when it is not registered yet.
+	 */
+	@Override
+	@Nullable
+	public FunctionRegistration<?> getRegistration(String functionName) {
+		FunctionRegistration<?> registration = super.getRegistration(functionName);
+		if (registration == null && StringUtils.hasText(functionName) && !functionName.contains("|")
+				&& !functionName.contains(",") && isFunctionDefinitionEligible(functionName)) {
+			this.lookup(functionName);
+			registration = super.getRegistration(functionName);
+		}
+		return registration;
 	}
 
 	@Override
@@ -231,6 +249,7 @@ public class BeanFactoryAwareFunctionRegistry extends SimpleFunctionRegistry imp
 							if (functionRegistration == null) {
 								functionRegistration = new FunctionRegistration(functionCandidate, functionName).type(functionType);
 							}
+							this.applyDescription(functionRegistration, functionName);
 							// Certain Kafka Streams functions such as KStream[] return types could be null (esp when using Kotlin).
 							this.register(functionRegistration);
 						}
@@ -292,6 +311,27 @@ public class BeanFactoryAwareFunctionRegistry extends SimpleFunctionRegistry imp
 		FunctionRegistration<Function> functionRegistration = new FunctionRegistration<>(wrapperFunction, functionName).type(biFunctionWrapperType);
 		functionRegistration.setUserFunction(userFunction);
 		return functionRegistration;
+	}
+
+	/*
+	 * Copies the value of Spring's @Description (declared on the @Bean method or on the bean
+	 * class) into the registration, unless a description was already provided.
+	 */
+	@SuppressWarnings("rawtypes")
+	private void applyDescription(FunctionRegistration functionRegistration, String functionName) {
+		if (functionRegistration.getDescription() != null || !this.applicationContext.containsBean(functionName)) {
+			return;
+		}
+		try {
+			Description description = this.applicationContext.getBeanFactory()
+					.findAnnotationOnBean(functionName, Description.class);
+			if (description != null && StringUtils.hasText(description.value())) {
+				functionRegistration.description(description.value());
+			}
+		}
+		catch (NoSuchBeanDefinitionException ex) {
+			// bean is defined in a parent context; no description available
+		}
 	}
 
 	private Object discoverFunctionInBeanFactory(String functionName) {
