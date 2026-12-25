@@ -33,8 +33,9 @@ import org.springframework.web.reactive.function.client.WebClient;
 
 /**
  * A {@link Supplier} that pulls data from an HTTP endpoint. Repeatedly polls the endpoint
- * until a non-2xx response is received, at which point it will repeatedly produced a
- * Mono at 1 sec intervals until the next 2xx response.
+ * and emits the body of each 2xx response. When a non-2xx response or a response without
+ * a body (for example 204) is received, nothing is emitted and the next poll is delayed
+ * by 1 sec.
  *
  * @author Dave Syer
  * @author Oleg Zhurakousky
@@ -42,6 +43,8 @@ import org.springframework.web.reactive.function.client.WebClient;
 public class HttpSupplier implements Supplier<Flux<?>> {
 
 	private static final Log logger = LogFactory.getLog(HttpSupplier.class);
+
+	private static final Duration POLL_DELAY = Duration.ofSeconds(1);
 
 	private final WebClient client;
 
@@ -78,10 +81,15 @@ public class HttpSupplier implements Supplier<Flux<?>> {
 			if (this.props.isDebug()) {
 				logger.info("Delaying supplier based on status=" + response.statusCode());
 			}
-			return Mono.delay(Duration.ofSeconds(1));
+			return delay();
 		}
 		return response.bodyToMono(this.props.getSource().getType())
-				.map(value -> message(response, value));
+				.map(value -> message(response, value))
+				.switchIfEmpty(delay());
+	}
+
+	private static Mono<Object> delay() {
+		return Mono.delay(POLL_DELAY).then(Mono.empty());
 	}
 
 	private Object message(ClientResponse response, Object payload) {

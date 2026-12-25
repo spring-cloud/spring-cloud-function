@@ -16,7 +16,9 @@
 
 package org.springframework.cloud.function.web.source;
 
+import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
@@ -53,6 +55,56 @@ class HttpSupplierTests {
 		Object value = supplier(false, new FunctionHttpProperties()).get().blockFirst();
 
 		assertThat(value).isEqualTo("hello");
+	}
+
+	@Test
+	void nothingIsEmittedAndPollingIsDelayedOnNon2xxResponse() {
+		AtomicInteger requests = new AtomicInteger();
+		WebClient client = WebClient.builder().exchangeFunction(request -> {
+			requests.incrementAndGet();
+			return Mono.just(ClientResponse.create(HttpStatus.SERVICE_UNAVAILABLE).build());
+		}).build();
+
+		List<?> values = supplier(client).get().take(Duration.ofMillis(1500)).collectList().block();
+
+		assertThat(values).isEmpty();
+		assertThat(requests.get()).isEqualTo(2);
+	}
+
+	@Test
+	void pollingIsDelayedOnEmptyResponse() {
+		AtomicInteger requests = new AtomicInteger();
+		WebClient client = WebClient.builder().exchangeFunction(request -> {
+			requests.incrementAndGet();
+			return Mono.just(ClientResponse.create(HttpStatus.NO_CONTENT).build());
+		}).build();
+
+		List<?> values = supplier(client).get().take(Duration.ofMillis(500)).collectList().block();
+
+		assertThat(values).isEmpty();
+		assertThat(requests.get()).isEqualTo(1);
+	}
+
+	@Test
+	void bodyIsEmittedOnceSourceRecoversFromNon2xxResponse() {
+		AtomicInteger requests = new AtomicInteger();
+		WebClient client = WebClient.builder().exchangeFunction(request -> Mono.just((requests.getAndIncrement() == 0)
+				? ClientResponse.create(HttpStatus.SERVICE_UNAVAILABLE).build()
+				: ClientResponse.create(HttpStatus.OK).header("Content-Type", "text/plain").body("hello").build()))
+			.build();
+
+		Object value = supplier(client).get().blockFirst(Duration.ofSeconds(5));
+
+		assertThat(value).isEqualTo("hello");
+		assertThat(requests.get()).isEqualTo(2);
+	}
+
+	private static HttpSupplier supplier(WebClient client) {
+		ExporterProperties properties = new ExporterProperties();
+		properties.getSource().setUrl("http://localhost/source");
+		properties.getSource().setType(String.class);
+		properties.getSource().setIncludeHeaders(false);
+		return new HttpSupplier(client, properties, new FunctionHttpProperties());
 	}
 
 	private static HttpSupplier supplier(boolean includeHeaders, FunctionHttpProperties httpProperties) {
