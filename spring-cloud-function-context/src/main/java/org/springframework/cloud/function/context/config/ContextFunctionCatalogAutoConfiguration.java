@@ -432,7 +432,7 @@ public class ContextFunctionCatalogAutoConfiguration {
 				return token;
 			}
 			if (this.depth == 1 && ++this.count > this.maxItems) {
-				throw DatabindException.from(delegate(),
+				throw new CollectionLimitExceededException(delegate(),
 						"Collection size exceeds the limit of " + this.maxItems + " elements (configurable with '"
 								+ MAX_COLLECTION_SIZE_PROPERTY + "')");
 			}
@@ -440,6 +440,15 @@ public class ContextFunctionCatalogAutoConfiguration {
 				this.depth++;
 			}
 			return token;
+		}
+
+	}
+
+	private static final class CollectionLimitExceededException extends DatabindException
+			implements JsonMessageConverter.CollectionLimitExceeded {
+
+		CollectionLimitExceededException(JsonParser parser, String message) {
+			super(parser, message);
 		}
 
 	}
