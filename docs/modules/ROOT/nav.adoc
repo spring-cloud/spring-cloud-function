@@ -12,3 +12,4 @@
 *** https://github.com/spring-cloud/spring-cloud-function/tree/main/spring-cloud-function-samples/function-sample-cloudevent[Cloud Events support]
 *** https://github.com/spring-cloud/spring-cloud-function/tree/main/spring-cloud-function-rsocket[RSocket support]
 *** xref:spring-integration.adoc[Spring Integration]
+*** xref:spring-ai.adoc[Spring AI Tools]

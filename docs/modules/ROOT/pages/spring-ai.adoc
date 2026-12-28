@@ -1,0 +1,47 @@
+[[spring-ai]]
+= Catalog Functions as Spring AI Tools
+
+The experimental `spring-cloud-function-ai` module publishes selected catalog functions as https://docs.spring.io/spring-ai/reference/api/tools.html[Spring AI tools].
+The functions are invoked through the `FunctionCatalog`, so composition, message conversion and `FunctionAroundWrapper`s (such as the observation wrapper) work the same way as on the HTTP and Spring Cloud Stream paths.
+
+Nothing is published by default.
+Each tool has to be listed under `spring.cloud.function.ai.tools`, keyed by the tool name:
+
+[source,properties]
+----
+spring.cloud.function.ai.tools.uppercase.description=Upper-cases the given text
+spring.cloud.function.ai.tools.findOrder.definition=lookupOrder|enrich
+spring.cloud.function.ai.tools.findOrder.description=Finds an order by its id
+spring.cloud.function.ai.tools.findOrder.return-direct=true
+----
+
+`definition` is the function definition to invoke and defaults to the tool name, `description` is what the model sees, and `return-direct` returns the function result to the caller instead of sending it back to the model.
+Whitespace in a definition is ignored.
+As with any lookup, the functions a definition names are registered in the `FunctionCatalog`.
+
+The listed tools are exposed as a `FunctionCatalogToolCallbackProvider` bean, which can be passed to a `ChatClient`:
+
+[source,java]
+----
+ChatClient chatClient = ChatClient.builder(chatModel)
+    .defaultToolCallbacks(functionCatalogToolCallbackProvider)
+    .build();
+----
+
+Spring AI's MCP server auto-configuration picks up every `ToolCallbackProvider` bean, so with an MCP server starter on the classpath the same functions are also listed as MCP server tools.
+
+The input schema is generated from the input type of the function, or of the payload for `Message<T>` inputs.
+Since tool input is always a JSON object, the input of a function that does not take an object, such as `Function<String, String>`, is passed as the `input` property (`{"input": "hello"}`).
+The function result is returned as JSON, and a `Consumer` returns `"Done"`, as Spring AI's own function tools do.
+
+Because the caller is a model, the definitions are checked at startup and the application fails to start if a listed definition
+
+* names a function that cannot be found in the `FunctionCatalog` under that exact name (the single-function fallback does not apply),
+* is or contains the routing function (`functionRouter`),
+* is reactive, or
+* has several inputs or outputs.
+
+Values the model sends only become the message payload, never message headers.
+
+An exception thrown by a function is reported as a Spring AI `ToolExecutionException`.
+By default Spring AI sends its message back to the model (and, over MCP, to the client), so functions published as tools should not put internal details into exception messages.
