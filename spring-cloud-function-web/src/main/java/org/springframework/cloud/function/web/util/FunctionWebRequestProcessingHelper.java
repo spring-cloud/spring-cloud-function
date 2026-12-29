@@ -63,7 +63,7 @@ public final class FunctionWebRequestProcessingHelper {
 	public static FunctionInvocationWrapper findFunction(FunctionProperties functionProperties, HttpMethod method, FunctionCatalog functionCatalog,
 											Map<String, Object> attributes, String path) {
 		if (method.equals(HttpMethod.GET) || method.equals(HttpMethod.POST) || method.equals(HttpMethod.PUT) || method.equals(HttpMethod.DELETE)) {
-			return doFindFunction(functionProperties.getDefinition(), method, functionCatalog, attributes, path);
+			return doFindFunction(functionProperties, method, functionCatalog, attributes, path);
 		}
 		else {
 			throw new IllegalStateException("HTTP method '" + method + "' is not supported;");
@@ -212,13 +212,17 @@ public final class FunctionWebRequestProcessingHelper {
 		return message.getPayload();
 	}
 
-	private static FunctionInvocationWrapper doFindFunction(String functionDefinition, HttpMethod method, FunctionCatalog functionCatalog,
+	private static FunctionInvocationWrapper doFindFunction(FunctionProperties functionProperties, HttpMethod method, FunctionCatalog functionCatalog,
 											Map<String, Object> attributes, String path) {
 
+		String functionDefinition = functionProperties.getDefinition();
 		path = path.startsWith("/") ? path.substring(1) : path;
 		if (method.equals(HttpMethod.GET)) {
 			FunctionInvocationWrapper function = functionCatalog.lookup(path);
 			if (function != null && function.isSupplier()) {
+				if (!isExposed(functionProperties, function)) {
+					return null;
+				}
 				attributes.put(WebRequestConstants.SUPPLIER, function);
 				return function;
 			}
@@ -237,17 +241,30 @@ public final class FunctionWebRequestProcessingHelper {
 					: null;
 			FunctionInvocationWrapper function = functionCatalog.lookup(name);
 			if (function != null) {
-				return postProcessFunction(function, value, attributes);
+				return isExposed(functionProperties, function) ? postProcessFunction(function, value, attributes) : null;
 			}
 		}
 
 		if (StringUtils.hasText(functionDefinition)) {
 			FunctionInvocationWrapper function = functionCatalog.lookup(functionDefinition);
 			if (function != null) {
-				return postProcessFunction(function, value, attributes);
+				return isExposed(functionProperties, function) ? postProcessFunction(function, value, attributes) : null;
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * GH-1594: a function that resolves but is not listed in 'spring.cloud.function.exposed-definitions'
+	 * (when that list is set) is reported as not found, without falling back to the default definition.
+	 */
+	private static boolean isExposed(FunctionProperties functionProperties, FunctionInvocationWrapper function) {
+		boolean exposed = functionProperties.isExposed(function.getFunctionDefinition());
+		if (!exposed && logger.isDebugEnabled()) {
+			logger.debug("Function '" + function.getFunctionDefinition()
+					+ "' is not listed in 'spring.cloud.function.exposed-definitions'; treating it as not found");
+		}
+		return exposed;
 	}
 
 	private static FunctionInvocationWrapper postProcessFunction(FunctionInvocationWrapper function, String argument,  Map<String, Object> attributes) {
